@@ -12,7 +12,7 @@ internal static class MessageEvaluation
     internal static MessagePayload Evaluate(Message description)
     {
         var attachments = new List<MediaFile>();
-        var keyboard = new MessageBuilder(description.Origin, description.Rich, description.ConfigurePagination);
+        var keyboard = new MessageBuilder(description.Origin, description.Rich, description.ConfigurePagination, description.Defaults);
         var html = Render(description.Content);
         var validated = MessageValidation.Validate(html, description.Rich, description.Origin);
         foreach (var element in validated.Descendants().Where(element => element.Name.LocalName is "img" or "video" or "audio" or "tg-document"))

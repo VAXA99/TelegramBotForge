@@ -6,33 +6,33 @@ namespace TelegramBotForge.Tests;
 public sealed record PageRequest(IReadOnlyList<int> Items, int Page, int PageSize = 5, Action<PaginationOptions>? Configure = null);
 
 /// <summary>The existing overload: one button per item.</summary>
-public sealed class ButtonListView : View<PageRequest>
+internal sealed class ButtonListBuilder
 {
-    protected override void Build(MessageBuilder message, PageRequest model) => message
+    public BotMessage Build(PageRequest model) => new MessageBuilder("ButtonList", false, _ => { })
         .Line($"List")
         .Page(model.Items, model.Page, model.PageSize,
-            item: i => Button($"Item {i}", $"item:{i}"),
+            item: i => Buttons.Callback($"Item {i}", $"item:{i}"),
             route: p => $"list:{p}",
-            configure: model.Configure);
+            configure: model.Configure).Build();
 }
 
 /// <summary>The new overload doing what the existing one does.</summary>
-public sealed class RenderedButtonListView : View<PageRequest>
+internal sealed class RenderedButtonListBuilder
 {
-    protected override void Build(MessageBuilder message, PageRequest model) => message
+    public BotMessage Build(PageRequest model) => new MessageBuilder("RenderedButtonList", false, _ => { })
         .Line($"List")
         .Page(model.Items, model.Page, model.PageSize,
-            renderPage: (body, visible, _) => body.Buttons(visible, i => Button($"Item {i}", $"item:{i}")),
+            renderPage: (body, visible, _) => body.Buttons(visible, i => Buttons.Callback($"Item {i}", $"item:{i}")),
             route: p => $"list:{p}",
-            configure: model.Configure);
+            configure: model.Configure).Build();
 }
 
 /// <summary>Text, several buttons per item, and what the renderer saw.</summary>
-public sealed class DetailedListView : View<PageRequest>
+internal sealed class DetailedListBuilder
 {
     public static List<(IReadOnlyList<int> Visible, PageInfo Info)> Calls { get; } = [];
 
-    protected override void Build(MessageBuilder message, PageRequest model) => message
+    public BotMessage Build(PageRequest model) => new MessageBuilder("DetailedList", false, _ => { })
         .Line($"<b>Orders</b>")
         .Page(model.Items, model.Page, model.PageSize,
             renderPage: (body, visible, info) =>
@@ -47,36 +47,33 @@ public sealed class DetailedListView : View<PageRequest>
 
                 body.Line($"Orders {info.FirstItemNumber}–{info.LastItemNumber} of {info.TotalItems}");
                 foreach (var order in visible)
-                    body.Row(Button($"#{order}", $"order:{order}"), Button("❌", $"cancel:{order}"));
+                    body.Row(Buttons.Callback($"#{order}", $"order:{order}"), Buttons.Callback("❌", $"cancel:{order}"));
             },
             route: p => $"orders:{p}",
-            configure: model.Configure);
+            configure: model.Configure).Build();
 }
 
 /// <summary>A rich message with a whole HTML table per page.</summary>
-[View(Rich = true)]
-public sealed class TableView : View<PageRequest>
+internal sealed class TableBuilder
 {
-    protected override void Build(MessageBuilder message, PageRequest model) => message
+    public BotMessage Build(PageRequest model) => new MessageBuilder("Table", true, _ => { })
         .Page(model.Items, model.Page, model.PageSize,
-            renderPage: (body, visible, info) => body.Line(Raw(
+            renderPage: (body, visible, info) => body.Line(new RawHtml(
                 "<table><tr><th>#</th><th>Square</th></tr>" +
                 string.Concat(visible.Select(i => $"<tr><td>{i}</td><td>{i * i}</td></tr>")) +
                 "</table>")),
-            route: p => $"table:{p}");
+            route: p => $"table:{p}").Build();
 }
 
-/// <summary>Pagination options of the view apply to the new overload too.</summary>
-public sealed class NumberedListView : View<PageRequest>
+/// <summary>Pagination defaults apply to the content overload too.</summary>
+internal sealed class NumberedListBuilder
 {
-    protected override void ConfigurePagination(PaginationOptions options) => options.Style(PaginationStyle.Numbered);
-
-    protected override void Build(MessageBuilder message, PageRequest model) => message
+    public BotMessage Build(PageRequest model) => new MessageBuilder("NumberedList", false, options => options.Style(PaginationStyle.Numbered))
         .Line($"List")
         .Page(model.Items, model.Page, model.PageSize,
-            renderPage: (body, visible, _) => body.Buttons(visible, i => Button($"{i}", $"n:{i}"), perRow: 5),
+            renderPage: (body, visible, _) => body.Buttons(visible, i => Buttons.Callback($"{i}", $"n:{i}"), perRow: 5),
             route: p => $"n:{p}",
-            configure: model.Configure);
+            configure: model.Configure).Build();
 }
 
 public sealed class PageTests
@@ -90,11 +87,11 @@ public sealed class PageTests
 
     private static (IReadOnlyList<int> Visible, PageInfo Info) Render(PageRequest request)
     {
-        lock (DetailedListView.Calls)
+        lock (DetailedListBuilder.Calls)
         {
-            DetailedListView.Calls.Clear();
-            new DetailedListView().Render(request);
-            return DetailedListView.Calls.Single();
+            DetailedListBuilder.Calls.Clear();
+            new DetailedListBuilder().Build(request);
+            return DetailedListBuilder.Calls.Single();
         }
     }
 
@@ -107,8 +104,8 @@ public sealed class PageTests
     public void Existing_overload_is_unchanged_and_matches_the_new_one(int page)
     {
         var request = new PageRequest(Twelve, page);
-        var existing = new ButtonListView().Render(request);
-        var rendered = new RenderedButtonListView().Render(request);
+        var existing = new ButtonListBuilder().Build(request);
+        var rendered = new RenderedButtonListBuilder().Build(request);
 
         Assert.Equal(Rows(existing), Rows(rendered));
         Assert.Equal(existing.Text, rendered.Text);
@@ -117,7 +114,7 @@ public sealed class PageTests
     [Fact]
     public void Existing_overload_shows_the_page_and_the_row()
     {
-        var rows = Rows(new ButtonListView().Render(new PageRequest(Twelve, 2)));
+        var rows = Rows(new ButtonListBuilder().Build(new PageRequest(Twelve, 2)));
 
         Assert.Equal(
         [
@@ -129,7 +126,7 @@ public sealed class PageTests
     [Fact]
     public void Empty_list_has_one_empty_page_and_no_row()
     {
-        var message = new DetailedListView().Render(new PageRequest([], 3));
+        var message = new DetailedListBuilder().Build(new PageRequest([], 3));
         var (visible, info) = Render(new PageRequest([], 3));
 
         Assert.Empty(visible);
@@ -142,13 +139,13 @@ public sealed class PageTests
         Assert.Empty(Rows(message));
 
         // As before: the existing overload shows no buttons for an empty list.
-        Assert.Null(new ButtonListView().Render(new PageRequest([], 1)).Keyboard);
+        Assert.Null(new ButtonListBuilder().Build(new PageRequest([], 1)).Keyboard);
     }
 
     [Fact]
     public void Empty_list_shows_the_row_when_asked()
     {
-        var message = new DetailedListView().Render(new PageRequest([], 1, Configure: o => o.ShowSinglePage()));
+        var message = new DetailedListBuilder().Build(new PageRequest([], 1, Configure: o => o.ShowSinglePage()));
         Assert.Equal([["1 / 1"]], Rows(message));
     }
 
@@ -186,14 +183,14 @@ public sealed class PageTests
     [Fact]
     public void One_page_hides_the_row()
     {
-        var message = new DetailedListView().Render(new PageRequest([1, 2, 3], 1));
+        var message = new DetailedListBuilder().Build(new PageRequest([1, 2, 3], 1));
         Assert.Equal([["#1=order:1", "❌=cancel:1"], ["#2=order:2", "❌=cancel:2"], ["#3=order:3", "❌=cancel:3"]], Rows(message));
     }
 
     [Fact]
     public void Custom_content_comes_before_the_navigation()
     {
-        var message = new DetailedListView().Render(new PageRequest(Twelve, 3));
+        var message = new DetailedListBuilder().Build(new PageRequest(Twelve, 3));
 
         Assert.Equal("<b>Orders</b>\nOrders 11–12 of 12", message.Text);
         Assert.Equal(
@@ -204,7 +201,7 @@ public sealed class PageTests
     [Fact]
     public void Pagination_options_of_the_call_apply()
     {
-        var message = new DetailedListView().Render(new PageRequest(Twelve, 2, Configure: o => o
+        var message = new DetailedListBuilder().Build(new PageRequest(Twelve, 2, Configure: o => o
             .Style(PaginationStyle.FirstLast)
             .Counter(p => $"Page {p.Page} of {p.TotalPages}")));
 
@@ -215,17 +212,17 @@ public sealed class PageTests
     [Fact]
     public void Pagination_options_can_wrap_and_use_placeholders()
     {
-        var wrap = new DetailedListView().Render(new PageRequest(Twelve, 1, Configure: o => o.AtEdges(PaginationEdge.Wrap)));
+        var wrap = new DetailedListBuilder().Build(new PageRequest(Twelve, 1, Configure: o => o.AtEdges(PaginationEdge.Wrap)));
         Assert.Equal(["«=orders:3", "1 / 3", "»=orders:2"], Rows(wrap).Last());
 
-        var placeholder = new DetailedListView().Render(new PageRequest(Twelve, 3, Configure: o => o.AtEdges(PaginationEdge.Placeholder)));
+        var placeholder = new DetailedListBuilder().Build(new PageRequest(Twelve, 3, Configure: o => o.AtEdges(PaginationEdge.Placeholder)));
         Assert.Equal(["«=orders:2", "3 / 3", "·"], Rows(placeholder).Last());
     }
 
     [Fact]
-    public void Pagination_options_of_the_view_apply()
+    public void Pagination_options_of_the_builder_apply()
     {
-        var message = new NumberedListView().Render(new PageRequest(Enumerable.Range(1, 50).ToArray(), 4));
+        var message = new NumberedListBuilder().Build(new PageRequest(Enumerable.Range(1, 50).ToArray(), 4));
         Assert.Equal(["1=n:1", "«=n:3", "3=n:3", "[4]", "5=n:5", "»=n:5", "10=n:10"],
             Rows(message).Last());
     }
@@ -233,7 +230,7 @@ public sealed class PageTests
     [Fact]
     public void Rich_message_can_show_a_table_per_page()
     {
-        var message = new TableView().Render(new PageRequest(Twelve, 2));
+        var message = new TableBuilder().Build(new PageRequest(Twelve, 2));
 
         Assert.True(message.Rich);
         Assert.StartsWith("<table><tr><th>#</th><th>Square</th></tr><tr><td>6</td><td>36</td></tr>", message.Text);

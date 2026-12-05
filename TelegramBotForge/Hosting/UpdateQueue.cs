@@ -29,7 +29,7 @@ public interface IBotUpdateQueue
 /// An update waiting in a queue.
 /// </summary>
 /// <param name="Update">The update.</param>
-/// <param name="CallbackAnswered">The button press was already answered when it arrived (<see cref="CallbackAckMode.Immediate"/>).</param>
+/// <param name="CallbackAnswered">The button press was already answered when it arrived (<see cref="CallbackAnswerMode.Immediate"/>).</param>
 internal readonly record struct QueuedUpdate(Update Update, bool CallbackAnswered);
 
 /// <summary>
@@ -48,13 +48,14 @@ internal sealed class UpdateQueues : BackgroundService, IBotUpdateQueue
     private readonly IServiceScopeFactory _scopes;
     private readonly ITelegramBotClient _bot;
     private readonly TelegramBotConfiguration _config;
-    private readonly CallbackAckMode _ackMode;
+    private readonly CallbackAnswerMode _ackMode;
     private readonly QueueKeyStrategy _keyStrategy;
     private readonly int _parallelPerQueue;
     private readonly ILogger<UpdateQueues> _logger;
     private readonly TimeProvider _time;
     private readonly IConversationLock? _conversationLock;
     private readonly bool _collectAlbums;
+    private readonly Routing.ActionRegistry? _registry;
     private readonly SemaphoreSlim _concurrency;
     private readonly CancellationTokenSource _processing = new();
     private volatile bool _accepting = true;
@@ -72,12 +73,13 @@ internal sealed class UpdateQueues : BackgroundService, IBotUpdateQueue
     {
         // Albums are collected only for [Album] actions, and only when one consumer reads each queue in order.
         _collectAlbums = registry?.HasAlbumActions == true && builder.ParallelUpdatesPerQueue == 1;
+        _registry = registry;
         _conversationLock = conversationLock;
         _dispatcher = dispatcher;
         _scopes = scopes;
         _bot = bot;
         _config = options.Value;
-        _ackMode = builder.CallbackAckMode;
+        _ackMode = builder.CallbackAnswerMode;
         _keyStrategy = builder.QueueKeyStrategy;
         _parallelPerQueue = builder.ParallelUpdatesPerQueue;
         _logger = logger;
@@ -105,7 +107,8 @@ internal sealed class UpdateQueues : BackgroundService, IBotUpdateQueue
 
         // Answered before queueing, so the button stops spinning even when its queue is busy.
         var callbackAnswered = false;
-        if (update.CallbackQuery is { } query && _ackMode == CallbackAckMode.Immediate)
+        if (update.CallbackQuery is { } query && _ackMode == CallbackAnswerMode.Immediate &&
+            _registry?.ShouldDeferCallbackAnswer(update) != true)
             callbackAnswered = await TryAnswerButtonAsync(query, ct);
 
         var item = new QueuedUpdate(update, callbackAnswered);
@@ -369,9 +372,10 @@ internal sealed class UpdateQueues : BackgroundService, IBotUpdateQueue
             checkout.From.Id, _config.Stars.PreCheckoutTimeoutSeconds);
         try
         {
-            await using var scope = _scopes.CreateAsyncScope();
-            var text = StarsMiddleware.DeclineText(scope.ServiceProvider);
-            await _bot.AnswerPreCheckoutQuery(checkout.Id, errorMessage: text, cancellationToken: CancellationToken.None);
+            await using var operation = await BotOperation.OpenAsync(_scopes, BotOperationMode.IncomingUpdate, CancellationToken.None, update, _bot);
+            var text = StarsMiddleware.DeclineText(operation.Context.Services);
+            await Results.OperationFinalization.RunAsync(operation.Context, "payment timeout reply",
+                token => _bot.AnswerPreCheckoutQuery(checkout.Id, errorMessage: text, cancellationToken: token));
         }
         catch (Exception ex)
         {

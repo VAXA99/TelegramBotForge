@@ -32,10 +32,10 @@ public sealed class PlainFactoryView(Counter counter)
 }
 
 [View(Lifetime = ServiceLifetime.Singleton, Rich = true)]
-public abstract class SingletonFactoryBase : View;
+public abstract class SingletonFactoryBase;
 public sealed class SingletonFactoryView : SingletonFactoryBase
 {
-    public Message Screen() => Message().Paragraph("Singleton");
+    public Message Screen() => Message.Create<SingletonFactoryView>().Paragraph("Singleton");
 }
 
 [View(Rich = true)]
@@ -436,10 +436,9 @@ public sealed class MessageFactoryTests
     }
 
     [Fact]
-    public void Helpers_append_to_a_parent_and_new_views_do_not_require_legacy_overrides()
+    public void Helpers_append_to_a_parent_and_views_build_Messages_directly()
     {
         var view = new FactoryView(new Counter());
-        Assert.Throws<NotSupportedException>(() => view.Render());
         var error = Assert.Throws<InvalidOperationException>(() => view.InvalidHelper());
         Assert.Contains("RootHelper", error.Message);
         Assert.Equal("<b>Raw only</b>", Evaluate(view.Notice("<b>Raw only</b>")).Message.Text);

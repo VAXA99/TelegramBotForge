@@ -13,7 +13,7 @@ namespace TelegramBotForge.Controllers;
 /// <example>
 /// <code>
 /// [ButtonText("🛒 Catalog", "🛒 Каталог")]
-/// public IBotResult Catalog() => Reply(catalog.Render());
+/// public IBotResult Catalog() => Reply(catalog.Menu());
 /// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]

@@ -26,6 +26,7 @@ public sealed class MessageBuilder
     private readonly string _viewName;
     private readonly bool _rich;
     private readonly Action<PaginationOptions> _configurePagination;
+    private readonly ViewDefaults _defaults;
     private readonly List<string> _lines = [];
     private readonly List<IReadOnlyList<BotButton>> _inlineRows = [];
     private readonly List<IReadOnlyList<KeyboardButton>> _replyRows = [];
@@ -33,11 +34,12 @@ public sealed class MessageBuilder
     private MediaFile? _media;
     private bool _linkPreview;
 
-    internal MessageBuilder(string viewName, bool rich, Action<PaginationOptions> configurePagination)
+    internal MessageBuilder(string viewName, bool rich, Action<PaginationOptions> configurePagination, ViewDefaults? defaults = null)
     {
         _viewName = viewName;
         _rich = rich;
         _configurePagination = configurePagination;
+        _defaults = defaults ?? new ViewDefaults().Freeze();
     }
 
     private enum KeyboardKind
@@ -230,7 +232,7 @@ public sealed class MessageBuilder
     /// Adds a back button, "« Back" by default.
     /// </summary>
     public MessageBuilder Back(string data, string? text = null) =>
-        Row(TelegramBotForge.Views.Buttons.Callback(text ?? ViewDefaults.Current.BackText, data));
+        Row(TelegramBotForge.Views.Buttons.Callback(text ?? _defaults.BackText, data));
 
     /// <summary>
     /// Adds back and next buttons in one row. Leave one out to show only the other.
@@ -239,9 +241,9 @@ public sealed class MessageBuilder
     {
         var row = new List<BotButton>();
         if (back is not null)
-            row.Add(TelegramBotForge.Views.Buttons.Callback(backText ?? ViewDefaults.Current.BackText, back));
+            row.Add(TelegramBotForge.Views.Buttons.Callback(backText ?? _defaults.BackText, back));
         if (next is not null)
-            row.Add(TelegramBotForge.Views.Buttons.Callback(nextText ?? ViewDefaults.Current.NextText, next));
+            row.Add(TelegramBotForge.Views.Buttons.Callback(nextText ?? _defaults.NextText, next));
 
         if (row.Count == 0)
             throw new ArgumentException("Navigation needs a back or a next button.");
@@ -254,8 +256,8 @@ public sealed class MessageBuilder
     /// Adds confirm and cancel buttons in one row, "✅ Confirm | ✖ Cancel" by default.
     /// </summary>
     public MessageBuilder Confirm(string yes, string no, string? yesText = null, string? noText = null) => Row(
-        TelegramBotForge.Views.Buttons.Callback(yesText ?? ViewDefaults.Current.ConfirmText, yes),
-        TelegramBotForge.Views.Buttons.Callback(noText ?? ViewDefaults.Current.CancelText, no));
+            TelegramBotForge.Views.Buttons.Callback(yesText ?? _defaults.ConfirmText, yes),
+            TelegramBotForge.Views.Buttons.Callback(noText ?? _defaults.CancelText, no));
 
     // ===================== Reply keyboard =====================
 
@@ -368,7 +370,7 @@ public sealed class MessageBuilder
 
     private PaginationOptions CreatePaginationOptions(Action<PaginationOptions>? configure)
     {
-        var options = ViewDefaults.Current.CreatePaginationOptions();
+        var options = _defaults.CreatePaginationOptions();
         _configurePagination(options);
         configure?.Invoke(options);
         return options;

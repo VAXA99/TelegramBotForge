@@ -3,6 +3,7 @@ using TelegramBotForge.Media;
 using TelegramBotForge.Results;
 using TelegramBotForge.State;
 using TelegramBotForge.Views;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace TelegramBotForge.Controllers;
 
@@ -19,7 +20,9 @@ namespace TelegramBotForge.Controllers;
 ///     public async Task&lt;IBotResult&gt; Open(int id)
 ///     {
 ///         var product = await products.GetAsync(id);
-///         return product is null ? Answer("Product not found.") : Edit(card.Product(product));
+///         if (product is null) return Answer("Product not found.");
+///         ViewData.Set("product", product);
+///         return Edit(card.Product());
 ///     }
 /// }
 /// </code>
@@ -29,7 +32,15 @@ public abstract class BotController
     /// <summary>
     /// Gets the context of the update being processed.
     /// </summary>
-    public BotContext Context { get; internal set; } = null!;
+    public BotContext Context
+    {
+        get => _context ?? throw new InvalidOperationException("This controller has not been initialized for a bot update.");
+        internal set => _context = value;
+    }
+    private BotContext? _context;
+
+    /// <summary>Gets the prepared screen data shared with middleware and all Views of this update.</summary>
+    protected ViewData ViewData => Context.Services.GetRequiredService<ViewData>();
 
     /// <summary>
     /// Gets the conversation state of the user in this chat.

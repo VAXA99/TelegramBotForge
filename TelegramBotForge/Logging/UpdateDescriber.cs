@@ -50,15 +50,11 @@ internal static class UpdateDescriber
             : sender;
     }
 
-    public static string DescribeResult(IBotResult? result) => result switch
+    public static string DescribeResult(IBotResult? result)
     {
-        null => "no answer",
-        FinishedResult finished => DescribeResult(finished.Inner),
-        DeliveredResult delivered => DescribeResult(delivered.Inner),
-        ExpiringResult expiring => DescribeResult(expiring.Inner),
-        MultiResult multi => string.Join(" + ", multi.Results.Select(DescribeResult)),
-        _ => result.GetType().Name
-    };
+        var leaves = ResultTree.Leaves(result).Select(leaf => leaf.GetType().Name).ToArray();
+        return leaves.Length == 0 ? "no answer" : string.Join(" + ", leaves);
+    }
 
     /// <summary>Gets the user who caused the update, if the update type has one.</summary>
     public static User? GetSender(Update update) =>

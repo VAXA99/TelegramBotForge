@@ -63,13 +63,11 @@ internal sealed class UpdateDispatcher
     {
         var ok = true;
         using var cultureScope = new BotCultureScope(null, false);
-        await using var scope = _scopes.CreateAsyncScope();
-        var context = new BotContext(update, _bot, scope.ServiceProvider, ct) {
-            CallbackAnswered = callbackAnswered,
-            BotUsername = _identity?.Username,
-            AlbumMessages = album
-        };
-        scope.ServiceProvider.GetRequiredService<BotContextScope>().Initialize(context);
+        await using var operation = await BotOperation.OpenAsync(_scopes, BotOperationMode.IncomingUpdate, ct, update, _bot);
+        var context = operation.Context;
+        context.CallbackAnswered = callbackAnswered;
+        context.BotUsername = _identity?.Username;
+        context.AlbumMessages = album;
         using var logScope = _logger.BeginScope(new UpdateLogScope(context.ChatId ?? 0, context.UserId ?? 0));
 
         IBotResult? result = null;
@@ -92,7 +90,7 @@ internal sealed class UpdateDispatcher
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(pipelineFailure).Throw();
                 if (result is not null)
                 {
-                    var executor = scope.ServiceProvider.GetRequiredService<IBotResultExecutor>();
+                    var executor = context.Services.GetRequiredService<IBotResultExecutor>();
                     await ResultLifecycleExtensions.ExecuteAsync(context, result, executor.ExecuteAsync, ct);
                 }
             }, token => context.SaveStateAfterResult?.Invoke(token) ?? Task.CompletedTask, context);

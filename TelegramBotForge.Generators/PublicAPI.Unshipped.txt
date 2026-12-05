@@ -1,0 +1,4 @@
+#nullable enable
+TelegramBotForge.Generators.CallbackRoutesGenerator
+TelegramBotForge.Generators.CallbackRoutesGenerator.CallbackRoutesGenerator() -> void
+TelegramBotForge.Generators.CallbackRoutesGenerator.Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context) -> void

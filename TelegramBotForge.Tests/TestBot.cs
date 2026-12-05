@@ -22,15 +22,15 @@ public sealed class StartController : BotController
 
 public sealed class MenuView : View
 {
-    protected override void Build(MessageBuilder message) => message
-        .Line($"Main menu")
-        .Row(Button("Catalog", "catalog:1"));
+    public Message Menu() => Message()
+        .Paragraph("Main menu")
+        .Row(Buttons.Callback("Catalog", "catalog:1"));
 }
 
 public sealed class MenuController(MenuView menu) : BotController
 {
     [Command("menu", Description = "Main menu")]
-    public IBotResult Menu() => Reply(menu.Render());
+    public IBotResult Menu() => Reply(menu.Menu());
 
     [Callback("catalog:{page:int}")]
     public IBotResult Catalog(int page) => Edit($"Page {page}");

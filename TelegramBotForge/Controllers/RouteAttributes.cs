@@ -155,6 +155,9 @@ public sealed class CallbackAttribute : RouteAttribute
 
     public override bool TryMatch(BotContext context, IDictionary<string, string> values) =>
         context.CallbackData is { } data && _template.TryMatch(data, values);
+
+    internal bool MatchesData(string? data) => data is not null &&
+        _template.TryMatch(data, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 }
 
 /// <summary>

@@ -24,12 +24,12 @@ jobs:
         run: dotnet build --no-restore --configuration Release -warnaserror
 
       - name: Test
-        run: dotnet test --no-build --configuration Release --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test --no-build --no-restore --configuration Release --logger "trx;LogFilePrefix=test-results"
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: "**/test-results.trx"
+          path: "**/TestResults/test-results*.trx"
           if-no-files-found: ignore

@@ -22,8 +22,10 @@ the operation ends. An unrelated scope cannot resolve it: an `InvalidOperationEx
 background-delivery operation is required. Root resolution may instead be rejected by the container's scope validator.
 
 `IBotMessageSender` and legacy broadcasts bind their own delivery context before resolving the executor and scoped
-services. It has the target chat and cancellation token, but no invented `From`, `UserId` or `State`.
+services. It has the target ChatId and cancellation token, but no invented Message, Chat, From, UserId or State.
 Temporary conversation input therefore cannot be started from background delivery.
+Use the sender's [deferred screen overloads](runtime-consistency.md#deferred-background-screens) to prepare ViewData and
+resolve a contextual View inside that delivery scope, rather than capturing one from an earlier update.
 
 ## Typed users selection
 
@@ -101,13 +103,15 @@ For location prompts use `TemporaryInputKind.Location` and `.RequestLocation("Sh
 ### Failure, interruption and expiry
 
 Successful action changes are saved before delivery, as before. Prompt delivery failure/cancellation rolls back pending
-state in `Finally`; final persistence saves rollback and outer middleware finalizers using a non-cancelled token.
+state in `Finally`; final persistence saves rollback and outer middleware finalizers using a separate bounded token,
+independent of the cancelled main operation. It can expire; it is not CancellationToken.None.
 A confirmed receipt stays active even if later callbacks/finalizers fail or cancel. `MessageDeliveryException` preserves
 that receipt; never resend a confirmed prompt. Failed actions do not save their changes. A pending entry left by a process
 interruption/discarded result is restored on the next successful update, never accepted as successfully opened.
 
 Closing restores state **before** cleanup. Cleanup deletes the prompt and associated media and sends the application's
-plain-text notice with `ReplyKeyboardRemove`, using an independent cancellation token. Failures are logged, best effort,
+plain-text notice with `ReplyKeyboardRemove`, using the active finalization token for both. Its budget defaults to
+`TelegramBotConfiguration:FinalizationTimeout` (30 seconds); nested cleanup does not reset that deadline. Failures are logged, best effort,
 without automatic retries: they do not reopen the request, re-execute business actions or retry confirmed deliveries.
 Telegram reply keyboards belong to the chat: avoid overlapping reply-keyboard flows in groups even though request
 ownership/state are isolated per chat/user.
@@ -121,6 +125,36 @@ and prompt are removed without overwriting that state or removing its keyboard.
 
 Commands preserve input by default. Pass `TemporaryInputCommandPolicy.Cancel` to opt into closing before a command for
 this bot is routed; commands for other bots do not interrupt. Identity, ownership and deadline checks are unconditional.
+
+### Callback transitions
+
+Callbacks have a separate policy, also Preserve by default, so existing requests do not silently change behavior:
+
+```csharp
+var options = new TemporaryInputOptions(
+    lifetime: TimeSpan.FromMinutes(15),
+    cleanupText: "Input closed.",
+    commands: TemporaryInputCommandPolicy.Cancel,
+    callbacks: TemporaryInputCallbackPolicy.Cancel);
+```
+
+Cancel closes the current request after callback admission checks and before invoking the action. Mark a method or
+controller with `[PreserveTemporaryInput]` to keep it, instead of maintaining lists of callback-route exceptions:
+
+```csharp
+[PreserveTemporaryInput]
+[Callback("selection-page:{page:int}")]
+public IBotResult Page(int page)
+{
+    ViewData.Set("page", page);
+    return Edit(view.UsersPage());
+}
+```
+
+This does not extend the deadline, relax owner/correlation checks or override the command policy. An annotated action
+can still explicitly Complete/Cancel, including choosing its own closing order. Unknown callbacks and rejected guards/
+filters do not close an active request. UsersShared/Location answers still use normal TemporaryInput matching, not the
+callback transition policy. See [input policies](interactions-and-system-messages.md#temporary-input-callback-policy).
 
 The library reserves `TelegramBotForge.Input.Active` and `TelegramBotForge.Input.Sequence` state keys. Do not edit them;
 application keys remain untouched. Lifetime must be positive, fit `DeleteAfter` limits and not exceed `KeepStateFor`.

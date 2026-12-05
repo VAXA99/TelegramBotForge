@@ -14,11 +14,14 @@ namespace TelegramBotForge.Input;
 public enum TemporaryInputKind { Users, Location }
 /// <summary>Whether a command addressed to this bot closes the current request before routing.</summary>
 public enum TemporaryInputCommandPolicy { Preserve, Cancel }
+/// <summary>Whether an admitted callback action closes the current request before its action, unless annotated to preserve it.</summary>
+public enum TemporaryInputCallbackPolicy { Preserve, Cancel }
 
 /// <summary>Expiry and application-supplied keyboard-removal notice. Commands preserve the request by default.</summary>
 public sealed class TemporaryInputOptions
 {
-    public TemporaryInputOptions(TimeSpan lifetime, string cleanupText, TemporaryInputCommandPolicy commands = TemporaryInputCommandPolicy.Preserve)
+    public TemporaryInputOptions(TimeSpan lifetime, string cleanupText, TemporaryInputCommandPolicy commands = TemporaryInputCommandPolicy.Preserve,
+        TemporaryInputCallbackPolicy callbacks = TemporaryInputCallbackPolicy.Preserve)
     {
         ResultLifecycleExtensions.ValidateDelay(lifetime);
         if (lifetime <= TimeSpan.Zero)
@@ -26,14 +29,18 @@ public sealed class TemporaryInputOptions
         ArgumentException.ThrowIfNullOrWhiteSpace(cleanupText);
         if (!Enum.IsDefined(commands))
             throw new ArgumentOutOfRangeException(nameof(commands));
+        if (!Enum.IsDefined(callbacks))
+            throw new ArgumentOutOfRangeException(nameof(callbacks));
         Lifetime = lifetime;
         CleanupText = cleanupText;
         Commands = commands;
+        Callbacks = callbacks;
     }
 
     public TimeSpan Lifetime { get; }
     public string CleanupText { get; }
     public TemporaryInputCommandPolicy Commands { get; }
+    public TemporaryInputCallbackPolicy Callbacks { get; }
 }
 
 /// <summary>An immutable snapshot. Prompt is null until confirmed delivery; Id identifies this opening, not a business entity.</summary>
@@ -80,7 +87,8 @@ public interface ITemporaryInput
 
 internal sealed record InputSession(Guid Id, long ChatId, long UserId, string State, string? PreviousState,
     TemporaryInputKind Kind, int? RequestId, DateTimeOffset ExpiresAt, TimeSpan Lifetime, string CleanupText,
-    TemporaryInputCommandPolicy Commands, MessageDelivery? Prompt = null);
+    TemporaryInputCommandPolicy Commands, MessageDelivery? Prompt = null,
+    TemporaryInputCallbackPolicy Callbacks = TemporaryInputCallbackPolicy.Preserve);
 
 internal sealed class TemporaryInput(BotContext context, TimeProvider time, TelegramBotBuilder builder, ILogger<TemporaryInput> logger) : ITemporaryInput
 {
@@ -112,7 +120,7 @@ internal sealed class TemporaryInput(BotContext context, TimeProvider time, Tele
         }
         var session = new InputSession(Guid.NewGuid(), context.ChatId!.Value, context.UserId!.Value,
             name, conversation.Current, kind, telegramId, time.GetUtcNow() + options.Lifetime, options.Lifetime,
-            options.CleanupText, options.Commands);
+            options.CleanupText, options.Commands, Callbacks: options.Callbacks);
         conversation.Set(SessionKey, session);
         conversation.Current = name;
         try
@@ -176,6 +184,9 @@ internal sealed class TemporaryInput(BotContext context, TimeProvider time, Tele
 
     public IBotResult Cancel(Guid requestId, string text) => Close(requestId, text);
 
+    internal IBotResult? BeforeCallback() => Read() is { Callbacks: TemporaryInputCallbackPolicy.Cancel } session && Owns(session)
+        ? Cancel(session.Id, session.CleanupText) : null;
+
     internal IBotResult? BeforeRouting()
     {
         if (Read() is not { } session)
@@ -208,20 +219,20 @@ internal sealed class TemporaryInput(BotContext context, TimeProvider time, Tele
         return session.Prompt is null ? new MultiResult() : Cleanup(session, text);
     }
 
-    private IBotResult Cleanup(InputSession session, string? text) => new MultiResult().Finally(async () =>
+    private IBotResult Cleanup(InputSession session, string? text) => new MultiResult().Finally(async token =>
     {
         if (session.Prompt is { } receipt)
             foreach (var messageId in receipt.AssociatedMessageIds.Prepend(receipt.PrimaryMessageId).Distinct())
             {
-                try { await MessageDeletionScheduler.DeleteAsync(context.Bot, session.ChatId, messageId, CancellationToken.None); }
+                try { await MessageDeletionScheduler.DeleteAsync(context.Bot, session.ChatId, messageId, token); }
                 catch (Exception exception) { logger.LogWarning(exception, "Could not delete temporary input {RequestId} message {MessageId}", session.Id, messageId); }
             }
-        if (text is null)
+        if (text is null || Read() is { Prompt: not null } current && current.Id != session.Id)
             return;
         try
         {
             var executor = context.Services.GetRequiredService<IBotResultExecutor>();
-            await ResultLifecycleExtensions.ExecuteAsync(context, new SendText(WebUtility.HtmlEncode(text), new ReplyKeyboardRemove()), executor.ExecuteAsync, CancellationToken.None);
+            await ResultLifecycleExtensions.ExecuteAsync(context, new SendText(WebUtility.HtmlEncode(text), new ReplyKeyboardRemove()), executor.ExecuteAsync, token);
         }
         catch (Exception exception) { logger.LogWarning(exception, "Could not remove the keyboard for closed temporary input {RequestId}", session.Id); }
     });

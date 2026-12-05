@@ -1,9 +1,12 @@
+using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using TelegramBotForge.Logging;
 using TelegramBotForge.Media;
 using TelegramBotForge.Payments;
 using TelegramBotForge.State;
+using TelegramBotForge.Validation;
 
 namespace TelegramBotForge;
 
@@ -13,6 +16,9 @@ namespace TelegramBotForge;
 /// </summary>
 public sealed class BotContext
 {
+    /// <summary>Transfers disposal ownership to this operation. The resource is released after result callbacks/finalization and before its DI scope.</summary>
+    public void RegisterForDispose(object resource) => Services.GetRequiredService<IBotOperationLifetime>().RegisterForDispose(resource);
+
     internal BotContext(Update update, ITelegramBotClient bot, IServiceProvider services, CancellationToken cancellationToken)
     {
         Update = update;
@@ -39,7 +45,7 @@ public sealed class BotContext
     /// <summary>
     /// Gets the token that is cancelled when the bot stops.
     /// </summary>
-    public CancellationToken CancellationToken { get; }
+    public CancellationToken CancellationToken { get; internal set; }
 
     /// <summary>
     /// Gets the new message of the update, if it is one.
@@ -64,7 +70,9 @@ public sealed class BotContext
     /// <summary>
     /// Gets the id of <see cref="Chat"/>.
     /// </summary>
-    public long? ChatId => Chat?.Id;
+    public long? ChatId => Chat?.Id ?? BackgroundChatId;
+
+    internal long? BackgroundChatId { get; set; }
 
     /// <summary>
     /// Gets the id of <see cref="From"/>.
@@ -107,7 +115,9 @@ public sealed class BotContext
     /// <summary>
     /// Gets the data of the pressed button, if the update is a button press.
     /// </summary>
-    public string? CallbackData => Update.CallbackQuery?.Data;
+    public string? CallbackData => CallbackRoute ?? Update.CallbackQuery?.Data;
+    internal string? CallbackRoute { get; set; }
+    internal string? InteractionToken { get; set; }
 
     /// <summary>
     /// Gets the photo, video, document or other media of the new message, if it has one.
@@ -181,6 +191,29 @@ public sealed class BotContext
     public ChatState? State { get; internal set; }
 
     /// <summary>
+    /// Gets the validation snapshot for this update. NotRun until the library records a check;
+    /// never saved in conversation state or carried to another update.
+    /// </summary>
+    public ValidationResult Validation { get; private set; } = new(ValidationStatus.NotRun, []);
+
+    internal void SetValidationResult(IEnumerable<(string Code, IReadOnlyList<object?> Arguments)> failures)
+    {
+        ArgumentNullException.ThrowIfNull(failures);
+        var formatter = Services.GetRequiredService<IBotValidationMessageFormatter>();
+        var culture = Culture ?? CultureInfo.CurrentUICulture;
+        var errors = failures.Select(failure =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(failure.Code);
+            ArgumentNullException.ThrowIfNull(failure.Arguments);
+            var arguments = Array.AsReadOnly(failure.Arguments.ToArray());
+            var message = formatter.Format(failure.Code, arguments, culture)
+                ?? throw new InvalidOperationException("The validation message formatter returned null.");
+            return new ValidationError(failure.Code, arguments, message);
+        }).ToArray();
+        Validation = new ValidationResult(errors.Length == 0 ? ValidationStatus.Valid : ValidationStatus.Invalid, errors);
+    }
+
+    /// <summary>
     /// Gets a bag for middleware to pass data to actions, for example a loaded user record.
     /// </summary>
     public IDictionary<string, object?> Items { get; } = new Dictionary<string, object?>();
@@ -189,6 +222,9 @@ public sealed class BotContext
     public IReadOnlyList<TelegramBotForge.Results.MessageDelivery> Deliveries => _deliveries.AsReadOnly();
     internal List<TelegramBotForge.Results.MessageDelivery> DeliveredMessages => _deliveries;
     internal Action<TelegramBotForge.Results.MessageDelivery>? DeliveryCommitted { get; set; }
+    internal Func<TelegramBotForge.Results.MessageDelivery, Task>? ConfirmDelivery { get; set; }
+    internal TimeSpan? FinalizationTimeout { get; set; }
+    internal CancellationTokenSource? FinalizationSource { get; set; }
     internal Func<CancellationToken, Task>? SaveStateAfterResult { get; set; }
     private readonly List<TelegramBotForge.Results.MessageDelivery> _deliveries = [];
 

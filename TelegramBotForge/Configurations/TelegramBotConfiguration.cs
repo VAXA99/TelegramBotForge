@@ -29,6 +29,12 @@ public sealed class TelegramBotConfiguration
     /// </summary>
     public int PerChatQueueCapacity { get; set; } = 200;
 
+    /// <summary>Maximum pending delayed-deletion receipts, including the active deletion. Overflow reports a post-delivery error; default 100000.</summary>
+    public int MaxPendingDeletions { get; set; } = 100_000;
+
+    /// <summary>Maximum retained message IDs across delayed deletions, including active work. Default 1000000.</summary>
+    public int MaxPendingDeletionMessageIds { get; set; } = 1_000_000;
+
     /// <summary>
     /// Gets or sets what happens when a queue is full: <c>true</c> drops its oldest update (with a warning in the log),
     /// <c>false</c> waits for free space.
@@ -55,6 +61,9 @@ public sealed class TelegramBotConfiguration
     /// Gets or sets the overall HTTP request timeout for the Telegram API, in seconds.
     /// </summary>
     public int TelegramHttpTimeoutSeconds { get; set; } = 100;
+
+    /// <summary>Independent budget for completion phases and maximum wait for payment rollback and OnUnreachable. Does not forcibly interrupt DisposeAsync.</summary>
+    public TimeSpan FinalizationTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Gets or sets the TCP connection timeout for the Telegram API, in seconds.
@@ -97,6 +106,9 @@ public sealed class TelegramBotConfiguration
     /// Set it to an empty string to send nothing.
     /// </summary>
     public string UnknownCommandMessage { get; set; } = "Unknown command";
+
+    /// <summary>Gets or sets default notifications for actions restricted to private chats.</summary>
+    public RequirePrivateChatOptions RequirePrivateChat { get; set; } = new();
 
     /// <summary>
     /// Gets or sets the update types to receive from Telegram, for example <c>["Message", "CallbackQuery", "MyChatMember"]</c>.

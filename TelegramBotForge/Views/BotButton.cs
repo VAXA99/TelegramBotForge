@@ -54,7 +54,11 @@ public sealed record BotButton
     /// <summary>
     /// Gets the callback data, the URL or the text to copy, depending on <see cref="Kind"/>.
     /// </summary>
-    public string Value { get; }
+    public string Value { get; private init; }
+
+    internal FlowButton? FlowNavigation { get; init; }
+    internal BotButton BindFlow(string data) => this with { Value = data, FlowNavigation = null };
+    internal BotButton BindCallback(string data) => this with { Value = data };
 
     internal ButtonStyle Appearance { get; init; }
 
@@ -102,6 +106,13 @@ public sealed record BotButton
 /// </summary>
 public static class Buttons
 {
+    /// <summary>Creates an ordinary callback button from a generated, validated route link.</summary>
+    public static BotButton Action(string text, Routing.CallbackLink route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return Callback(text, route.Data);
+    }
+
     /// <summary>
     /// The data of buttons that only show something, such as the page counter. No action handles it,
     /// so pressing such a button only stops its loading spinner.

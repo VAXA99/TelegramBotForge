@@ -85,7 +85,8 @@ public static class StarsBuilderExtensions
         var options = provider.GetRequiredService<IOptions<TelegramBotConfiguration>>().Value.Stars;
 
         var builtInSupport = registry.Actions.Any(action => action.ControllerType == typeof(PaySupportController));
-        if (builtInSupport && string.IsNullOrWhiteSpace(options.PaySupportMessage) && builder.FindOverrides(typeof(PaySupportView)).Count == 0)
+        if (builtInSupport && string.IsNullOrWhiteSpace(options.PaySupportMessage) && builder.FindOverrides(typeof(PaySupportView)).Count == 0 &&
+            !builder.SystemTexts.ContainsKey(typeof(PaySupportView)))
         {
             errors.Add("Telegram requires bots that sell with Stars to answer /paysupport. Set " +
                        $"{TelegramBotConfiguration.SectionName}:Stars:PaySupportMessage, redefine PaySupportView, " +

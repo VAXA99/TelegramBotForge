@@ -1,184 +1,12 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using TelegramBotForge.Controllers;
+using TelegramBotForge.Flows;
 using TelegramBotForge.Logging;
 using TelegramBotForge.Results;
+using TelegramBotForge.Validation;
 
 namespace TelegramBotForge.Routing;
-
-/// <summary>
-/// One action: a controller method with route attributes, prepared at startup.
-/// At runtime nothing is discovered with reflection anymore; the method is only invoked.
-/// </summary>
-internal sealed class ActionDescriptor
-{
-    private static readonly IReadOnlyDictionary<string, object?> NoValues = new Dictionary<string, object?>();
-
-    private readonly ObjectFactory _controllerFactory;
-    private readonly ParameterBinder[] _binders;
-    private readonly Func<object?, Task<IBotResult?>> _adaptResult;
-    private readonly IReadOnlyDictionary<string, RouteParameter> _routeParameters;
-    private readonly HashSet<string>? _states;
-    private readonly BotConstraintAttribute[] _constraints;
-    private readonly FilterSource[] _filters;
-
-    public ActionDescriptor(
-        Type controllerType,
-        MethodInfo method,
-        IReadOnlyList<RouteAttribute> routes,
-        IReadOnlyList<string>? states,
-        ParameterBinder[] binders,
-        IReadOnlyDictionary<string, RouteParameter> routeParameters,
-        Func<object?, Task<IBotResult?>> adaptResult,
-        BotConstraintAttribute[]? constraints = null,
-        FilterSource[]? filters = null)
-    {
-        ControllerType = controllerType;
-        Method = method;
-        Routes = routes;
-        States = states;
-        _constraints = constraints ?? [];
-        _filters = filters ?? [];
-        ConstraintKey = _constraints.Length == 0
-            ? string.Empty
-            : " when " + string.Join(", ", _constraints.Select(constraint => constraint.Key).Order(StringComparer.Ordinal));
-        _states = states is null ? null : new HashSet<string>(states, StringComparer.Ordinal);
-        _binders = binders;
-        _routeParameters = routeParameters;
-        _adaptResult = adaptResult;
-        _controllerFactory = ActivatorUtilities.CreateFactory(controllerType, Type.EmptyTypes);
-
-        // Actions bound to a state beat general ones; commands (100) still beat state actions (50-60), so /cancel always works.
-        Priority = routes.Max(route => route.Priority) + (states is null ? 0 : 50);
-    }
-
-    public Type ControllerType { get; }
-
-    public MethodInfo Method { get; }
-
-    public IReadOnlyList<RouteAttribute> Routes { get; }
-
-    public IReadOnlyList<string>? States { get; }
-
-    public int Priority { get; }
-
-    public IReadOnlyList<BotConstraintAttribute> Constraints => _constraints;
-
-    /// <summary>
-    /// The conditions of the action as text, so two actions with the same route but different conditions are not duplicates.
-    /// </summary>
-    public string ConstraintKey { get; }
-
-    public string DisplayName => $"{ControllerType.Name}.{Method.Name}";
-
-    public bool TryMatch(BotContext context, out IReadOnlyDictionary<string, object?> values)
-    {
-        values = NoValues;
-
-        if (_states is not null && (context.State?.Current is not { } current || !_states.Contains(current)))
-            return false;
-
-        foreach (var constraint in _constraints)
-        {
-            if (!constraint.IsMatch(context))
-                return false;
-        }
-
-        foreach (var route in Routes)
-        {
-            var raw = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (route.TryMatch(context, raw) && TryConvert(raw, out values))
-                return true;
-        }
-
-        return false;
-    }
-
-    public Task<IBotResult?> InvokeAsync(BotContext context, IReadOnlyDictionary<string, object?> values)
-    {
-        if (_filters.Length == 0)
-            return InvokeActionAsync(context, values);
-
-        var action = new BotActionContext(context, ControllerType, Method);
-        return RunFilterAsync(0);
-
-        async Task<IBotResult?> RunFilterAsync(int index)
-        {
-            if (index == _filters.Length)
-                return await InvokeActionAsync(context, values);
-
-            var filter = _filters[index];
-            var calledNext = false;
-            var result = await filter.Resolve(context.Services).OnActionAsync(action, () =>
-            {
-                calledNext = true;
-                return RunFilterAsync(index + 1);
-            }, context.CancellationToken);
-
-            if (!calledNext)
-                UpdateTrace.Mark("stopped by " + filter.Name);
-            return result;
-        }
-    }
-
-    private async Task<IBotResult?> InvokeActionAsync(BotContext context, IReadOnlyDictionary<string, object?> values)
-    {
-        var controller = (BotController)_controllerFactory(context.Services, null);
-        controller.Context = context;
-
-        try
-        {
-            var args = new object?[_binders.Length];
-            for (var i = 0; i < args.Length; i++)
-                args[i] = _binders[i](context, values);
-
-            var returned = Method.Invoke(controller, BindingFlags.DoNotWrapExceptions, null, args, null);
-            return await _adaptResult(returned);
-        }
-        finally
-        {
-            if (controller is IAsyncDisposable asyncDisposable)
-                await asyncDisposable.DisposeAsync();
-            else if (controller is IDisposable disposable)
-                disposable.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Converts the matched {placeholder} values. A value that does not convert means the route does not match.
-    /// A placeholder the matched route does not have (a command next to <c>catalog:{page}</c>) gets the parameter's default value.
-    /// </summary>
-    private bool TryConvert(Dictionary<string, string> raw, out IReadOnlyDictionary<string, object?> values)
-    {
-        if (_routeParameters.Count == 0)
-        {
-            values = NoValues;
-            return true;
-        }
-
-        var converted = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, parameter) in _routeParameters)
-        {
-            if (!raw.TryGetValue(name, out var text))
-            {
-                // Checked at startup: only optional parameters can be missing from a route.
-                converted[name] = parameter.DefaultValue;
-                continue;
-            }
-
-            if (!ValueConverter.TryConvert(text, parameter.Type, out var value))
-            {
-                values = NoValues;
-                return false;
-            }
-
-            converted[name] = value;
-        }
-
-        values = converted;
-        return true;
-    }
-}
 
 /// <summary>
 /// All actions of the bot, sorted by priority. Built and checked once at startup:
@@ -186,13 +14,54 @@ internal sealed class ActionDescriptor
 /// </summary>
 internal sealed class ActionRegistry
 {
-    private ActionRegistry(IReadOnlyList<ActionDescriptor> actions)
+    private readonly IReadOnlyList<ActionDescriptor> _privateChatCallbacks;
+    private readonly IReadOnlyList<ActionDescriptor> _interactionCallbacks;
+    private readonly IReadOnlyList<ActionDescriptor> _validationAlertCallbacks;
+
+    private ActionRegistry(IReadOnlyList<ActionDescriptor> actions, FlowRegistry flows)
     {
         Actions = actions;
+        Flows = flows;
         HasAlbumActions = actions.Any(action => action.Routes.Any(route => route is AlbumAttribute));
+        var protectedFlows = flows.Controllers.Values.Where(flow =>
+                new[] { flow.Started, flow.Completed }.Concat(flow.Edited.Values)
+                    .Concat(flow.Steps.Values.SelectMany(step => new[] { step.OnNext, step.OnBack }))
+                    .Any(action => action?.PrivateChat is not null))
+            .Select(flow => flow.Controller).ToHashSet();
+        var validationAlertFlows = flows.Controllers.Values.Where(flow =>
+                new[] { flow.Started, flow.Completed }.Concat(flow.Edited.Values)
+                    .Concat(flow.Steps.Values.SelectMany(step => new[] { step.OnNext, step.OnBack }))
+                    .Any(action => action?.ValidationMayAlert == true))
+            .Select(flow => flow.Controller).ToHashSet();
+        _privateChatCallbacks = actions.Where(action => action.PrivateChat is not null ||
+            protectedFlows.Contains(action.ControllerType) && action.Routes.Any(route => route is FlowNavigationRoute)).ToArray();
+        _interactionCallbacks = actions.Where(action => action.Interaction is not null).ToArray();
+        _validationAlertCallbacks = actions.Where(action => action.ValidationMayAlert ||
+            validationAlertFlows.Contains(action.ControllerType) && action.Routes.Any(route => route is FlowNavigationRoute)).ToArray();
+    }
+
+    internal bool ShouldDeferCallbackAnswer(Telegram.Bot.Types.Update update)
+    {
+        if (update.CallbackQuery is not { } query) return false;
+        if (query.Data?.StartsWith(Interactions.InteractionRuntime.Prefix, StringComparison.Ordinal) == true ||
+            _interactionCallbacks.Any(action => action.Routes.OfType<CallbackAttribute>().Any(callback => callback.MatchesData(query.Data)))) return true;
+        if (_validationAlertCallbacks.Any(action => action.Routes.Any(route => route switch
+            {
+                CallbackAttribute callback => callback.MatchesData(query.Data),
+                FlowNavigationRoute => query.Data?.StartsWith(FlowNavigationRoute.Prefix + Flows.Controllers[action.ControllerType].Key + ":", StringComparison.Ordinal) == true,
+                _ => route.GetType().Assembly != typeof(RouteAttribute).Assembly
+            }))) return true;
+        if (PrivateChatRequirement.IsPrivate(update)) return false;
+        return _privateChatCallbacks.Any(action => action.Routes.Any(route => route switch
+        {
+            CallbackAttribute callback => callback.MatchesData(query.Data),
+            FlowNavigationRoute => query.Data?.StartsWith(FlowNavigationRoute.Prefix + Flows.Controllers[action.ControllerType].Key + ":", StringComparison.Ordinal) == true,
+            _ => route.GetType().Assembly != typeof(RouteAttribute).Assembly
+        }));
     }
 
     public IReadOnlyList<ActionDescriptor> Actions { get; }
+    internal FlowRegistry Flows { get; }
 
     /// <summary>
     /// Gets a value indicating whether an action takes whole albums, so the queues collect album items.
@@ -220,7 +89,9 @@ internal sealed class ActionRegistry
             .Where(type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false } &&
                            type.IsSubclassOf(typeof(BotController)) &&
                            type.Assembly != typeof(BotController).Assembly)
-            .OrderBy(type => type.FullName, StringComparer.Ordinal);
+            .OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray();
+
+        var flows = FlowRegistry.Build(assemblies, controllerTypes, globalFilters, isService, errors);
 
         foreach (var controllerType in controllerTypes)
         {
@@ -230,7 +101,9 @@ internal sealed class ActionRegistry
 
             foreach (var method in methods)
             {
-                if (TryCreateAction(controllerType, method, globalFilters, isService, errors) is { } action)
+                if (FlowRegistry.IsEvent(method))
+                    continue;
+                if (ActionFactory.Create(controllerType, method, globalFilters, isService, errors) is { } action)
                     actions.Add(action);
             }
         }
@@ -241,7 +114,7 @@ internal sealed class ActionRegistry
         {
             foreach (var method in controllerType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                if (TryCreateAction(controllerType, method, globalFilters, isService, errors) is { } action &&
+                if (ActionFactory.Create(controllerType, method, globalFilters, isService, errors) is { } action &&
                     !action.Routes.Any(route => taken.Contains(RouteKey(action, route))))
                 {
                     actions.Add(action);
@@ -259,104 +132,12 @@ internal sealed class ActionRegistry
         }
 
         // OrderByDescending is stable: actions with the same priority keep their order.
-        return new ActionRegistry(actions.OrderByDescending(action => action.Priority).ToList());
+        return new ActionRegistry(actions.OrderByDescending(action => action.Priority).ToList(), flows);
     }
 
-    private static ActionDescriptor? TryCreateAction(
-        Type controllerType, MethodInfo method, IReadOnlyList<Type> globalFilters, IServiceProviderIsService? isService, List<string> errors)
-    {
-        var name = $"{controllerType.Name}.{method.Name}";
-        List<RouteAttribute> routes;
-        StateAttribute? state;
-        BotConstraintAttribute[] constraints;
-        List<FilterSource> filters;
-
-        try
-        {
-            routes = method.GetCustomAttributes<RouteAttribute>(inherit: true).ToList();
-            state = method.GetCustomAttribute<StateAttribute>(inherit: true);
-            constraints =
-            [
-                .. controllerType.GetCustomAttributes<BotConstraintAttribute>(inherit: true),
-                .. method.GetCustomAttributes<BotConstraintAttribute>(inherit: true)
-            ];
-            filters = [];
-        }
-        catch (Exception ex)
-        {
-            // Attribute constructors throw for invalid commands, templates or states.
-            errors.Add($"{name}: {(ex is TargetInvocationException { InnerException: { } inner } ? inner.Message : ex.Message)}");
-            return null;
-        }
-
-        if (routes.Count == 0 && state is null)
-            return null;
-
-        // [State] alone: any message in that state.
-        if (routes.Count == 0)
-            routes.Add(AnyMessageRoute.Instance);
-
-        var errorCount = errors.Count;
-
-        if (method.IsGenericMethodDefinition)
-            errors.Add($"{name}: an action cannot be a generic method.");
-
-        // The placeholders of all routes together. One that only some routes have, like {page} in
-        // [Command("catalog")] + [Callback("catalog:{page:int}")], must have a default value for the other routes.
-        var placeholders = new HashSet<string>(routes.SelectMany(route => route.ParameterNames), StringComparer.OrdinalIgnoreCase);
-        var partial = placeholders
-            .Where(placeholder => routes.Any(route => !route.ParameterNames.Contains(placeholder, StringComparer.OrdinalIgnoreCase)))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var binders = new List<ParameterBinder>();
-        var routeParameters = new Dictionary<string, RouteParameter>(StringComparer.OrdinalIgnoreCase);
-        foreach (var parameter in method.GetParameters())
-        {
-            if (ParameterBinding.TryCreate(parameter, placeholders, out var binder, out var error, isService))
-            {
-                binders.Add(binder);
-                if (!placeholders.Contains(parameter.Name!))
-                    continue;
-
-                routeParameters[parameter.Name!] = new RouteParameter(parameter.ParameterType, parameter.HasDefaultValue ? parameter.DefaultValue : null);
-                if (partial.Contains(parameter.Name!) && !parameter.HasDefaultValue)
-                {
-                    errors.Add($"{name}: {{{parameter.Name}}} is not in every route of the action, so '{parameter.Name}' needs a default value " +
-                               $"for the routes without it, for example '{parameter.ParameterType.Name} {parameter.Name} = ...'.");
-                }
-            }
-            else
-            {
-                errors.Add($"{name}: {error}");
-            }
-        }
-
-        foreach (var placeholder in placeholders.Where(placeholder => !routeParameters.ContainsKey(placeholder)))
-            errors.Add($"{name}: {{{placeholder}}} has no parameter with that name.");
-
-        var usesArgs = method.GetParameters().Any(parameter =>
-            !placeholders.Contains(parameter.Name!) &&
-            string.Equals(parameter.Name, "args", StringComparison.OrdinalIgnoreCase) &&
-            (parameter.ParameterType == typeof(string) || parameter.ParameterType == typeof(string[])));
-        if (usesArgs && !routes.Any(route => route is CommandAttribute or DeepLinkAttribute))
-            errors.Add($"{name}: 'args' is what follows a command, but the action has no [Command] route.");
-
-        var isPayment = routes.Any(route => route is Payments.PaidAttribute or Payments.PreCheckoutAttribute);
-        if (!isPayment)
-            filters.AddRange(globalFilters.Select(FilterSource.FromType));
-        filters.AddRange(FilterSource.From(controllerType));
-        filters.AddRange(FilterSource.From(method));
-
-        var adapter = ResultAdapter.TryCreate(method, out var returnError);
-        if (adapter is null)
-            errors.Add($"{name}: {returnError}");
-
-        if (errors.Count > errorCount || adapter is null)
-            return null;
-
-        return new ActionDescriptor(controllerType, method, routes, state?.States, binders.ToArray(), routeParameters, adapter,
-            constraints, filters.ToArray());
-    }
+    internal static ActionDescriptor? CreateFlowEvent(Type controllerType, MethodInfo method,
+        IReadOnlyList<Type> filters, IServiceProviderIsService? isService, List<string> errors) =>
+        ActionFactory.Create(controllerType, method, filters, isService, errors, true);
 
     private static void FindDuplicates(List<ActionDescriptor> actions, List<string> errors)
     {
@@ -370,74 +151,6 @@ internal sealed class ActionRegistry
     }
 
     private static string RouteKey(ActionDescriptor action, RouteAttribute route) =>
-        route.Key + (action.States is null ? string.Empty : " in " + string.Join(", ", action.States)) + action.ConstraintKey;
-}
-
-/// <summary>
-/// An action parameter filled from a {placeholder}, with the value used when the matched route does not have it.
-/// </summary>
-internal readonly record struct RouteParameter(Type Type, object? DefaultValue);
-
-/// <summary>
-/// The route of an action that only has <see cref="StateAttribute"/>: any message.
-/// </summary>
-internal sealed class AnyMessageRoute : RouteAttribute
-{
-    public static readonly AnyMessageRoute Instance = new();
-
-    public override int Priority => 0;
-
-    public override string Key => "any message";
-
-    // Payment notices are messages too, but they only go to [Paid] actions, never to a form step.
-    public override bool TryMatch(BotContext context, IDictionary<string, string> values) =>
-        context.Message is { SuccessfulPayment: null };
-}
-
-/// <summary>
-/// One filter of an action: an attribute instance, or a type created from DI for every update.
-/// </summary>
-internal sealed class FilterSource
-{
-    private readonly IBotActionFilter? _instance;
-    private readonly ObjectFactory? _factory;
-    private readonly Type? _type;
-
-    private FilterSource(IBotActionFilter? instance, Type? type, string name)
-    {
-        _instance = instance;
-        _type = type;
-        _factory = type is null ? null : ActivatorUtilities.CreateFactory(type, Type.EmptyTypes);
-        Name = name;
-    }
-
-    public string Name { get; }
-
-    public static FilterSource FromType(Type type) => new(null, type, type.Name);
-
-    /// <summary>
-    /// The filters declared on a controller or an action, in their order.
-    /// </summary>
-    public static IEnumerable<FilterSource> From(MemberInfo member)
-    {
-        var attributes = member.GetCustomAttributes(inherit: true).OfType<Attribute>().ToList();
-        return attributes
-            .Select((attribute, index) => (attribute, index))
-            .Select(entry => entry.attribute switch
-            {
-                BotFilterAttribute filter => (Order: filter.Order, entry.index, Source: new FilterSource(filter, null, filter.GetType().Name)),
-                UseFilterAttribute use => (Order: use.Order, entry.index, Source: FromType(use.FilterType)),
-                _ => (Order: 0, entry.index, Source: (FilterSource?)null)
-            })
-            .Where(entry => entry.Source is not null)
-            .OrderBy(entry => entry.Order)
-            .ThenBy(entry => entry.index)
-            .Select(entry => entry.Source!);
-    }
-
-    /// <summary>
-    /// A registered filter comes from DI with its lifetime; otherwise it is created for the update with its services.
-    /// </summary>
-    public IBotActionFilter Resolve(IServiceProvider services) =>
-        _instance ?? (IBotActionFilter)(services.GetService(_type!) ?? _factory!(services, null));
+        route.Key + (action.States is null ? string.Empty : " in " + string.Join(", ", action.States)) + action.ConstraintKey +
+        (action.Step is null ? "" : $" flow {action.ControllerType.FullName} step {action.Step.Step}");
 }

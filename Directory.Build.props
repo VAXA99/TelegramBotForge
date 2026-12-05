@@ -2,7 +2,7 @@
 
     <!-- Shared NuGet metadata for TelegramBotForge and TelegramBotForge.AspNetCore. -->
     <PropertyGroup>
-        <VersionPrefix>0.2.0</VersionPrefix>
+        <VersionPrefix>0.6.0</VersionPrefix>
         <Authors>VAXA99</Authors>
         <Copyright>Copyright (c) 2026 VAXA99</Copyright>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -41,7 +41,7 @@
     </ItemGroup>
 
     <!-- RS0026/RS0027 (overloads with optional parameters) would flag DownloadFile, which ITelegramBotClient dictates, and
-         RS0022 flags View/View<T>, which are meant to be derived from although ViewBase is not. -->
+         RS0022 is suppressed for intentionally extensible base types. -->
     <PropertyGroup Condition="'$(IsPackable)' != 'false'">
         <NoWarn>$(NoWarn);RS0022;RS0026;RS0027</NoWarn>
     </PropertyGroup>

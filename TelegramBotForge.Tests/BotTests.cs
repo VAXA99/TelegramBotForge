@@ -155,9 +155,18 @@ public sealed class PaymentTests
 public sealed class TestingHostTests
 {
     [Fact]
+    public void Callback_answer_mode_rejects_undefined_values()
+    {
+        var builder = new TelegramBotBuilder(new ServiceCollection());
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => builder.AnswerModeCallbacks((CallbackAnswerMode)99));
+        Assert.Equal(CallbackAnswerMode.Immediate, builder.CallbackAnswerMode);
+    }
+
+    [Fact]
     public async Task Immediate_ack_answers_every_button()
     {
-        await using var bot = TestBot.Create(bot: b => b.AckCallbacks(CallbackAckMode.Immediate));
+        await using var bot = TestBot.Create(bot: b => b.AnswerModeCallbacks(CallbackAnswerMode.Immediate));
         var result = await bot.PrivateChat().SendCallback("catalog:2");
         Assert.Single(result.Of<AnswerCallbackQueryRequest>());
     }

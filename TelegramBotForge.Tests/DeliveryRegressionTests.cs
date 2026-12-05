@@ -279,7 +279,8 @@ public sealed class DeliveryRegressionTests
         Assert.True(state!.Get<bool>("outer_finished"));
         Assert.True(state.Get<bool>("finished"));
         Assert.Equal(2, storage.SavedStates.Count);
-        Assert.False(storage.SavedTokens[1].CanBeCanceled);
+        Assert.True(storage.SavedTokens[1].CanBeCanceled);
+        Assert.False(storage.SavedTokens[1].IsCancellationRequested);
         Assert.False(storage.SavedStates[0].Data.ContainsKey("outer_finished"));
         state.Clear();
         Assert.True((await user.GetState())!.Get<bool>("outer_finished"));
@@ -350,7 +351,8 @@ public sealed class DeliveryRegressionTests
         else
             Assert.Contains(apiError, errors);
         Assert.Equal(2, storage.SavedTokens.Count);
-        Assert.False(storage.SavedTokens[1].CanBeCanceled);
+        Assert.True(storage.SavedTokens[1].CanBeCanceled);
+        Assert.False(storage.SavedTokens[1].IsCancellationRequested);
     }
 
     private sealed class SnapshotStorage : IStateStorage

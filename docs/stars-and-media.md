@@ -71,19 +71,22 @@ public sealed class UploadController(IMediaStore store) : BotController
     [Album]
     public async Task<IBotResult> Upload(IReadOnlyList<BotMedia> items, CancellationToken ct)
     {
-        var results = new List<IBotResult>();
+        var processedIds = new List<int>();
         foreach (var media in items)
         {
             if (await store.SaveAsync(media, ct) && media.SourceMessageId is { } messageId)
-                results.Add(new DeleteMessage(messageId));
+                processedIds.Add(messageId);
         }
-        return new MultiResult(results.ToArray());
+        return Reply($"Saved {processedIds.Count} items.").DeleteInput(messageIds: processedIds);
     }
 }
 ```
 
-`IMediaStore` and acceptance/save rules belong to the application; the library does not save or delete incoming media
-automatically. Filtering or reordering `items` does not change the relationship. Identical `FileId`/`FileUniqueId` values
+`IMediaStore` and acceptance/save rules belong to the application. `DeleteInput(messageIds: processedIds)` deletes only
+those original messages after the reply succeeds; an empty selection deletes nothing. **Calling `DeleteInput()` without
+IDs would delete every original message of the album**, including unaccepted items. IDs are checked against the current
+operation before the reply or any deletion; filtering or reordering `items` does not change their source relationship.
+Identical `FileId`/`FileUniqueId` values
 in multiple messages still retain their individual message IDs. Existing album collection, sorting, routing and largest
 photo-size selection are unchanged. A source ID identifies a message **only in the source update's chat**, not across
 chats; retain that chat ID too if processing media later or elsewhere.

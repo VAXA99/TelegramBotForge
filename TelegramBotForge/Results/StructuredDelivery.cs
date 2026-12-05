@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
@@ -27,7 +28,8 @@ internal sealed partial class TelegramResultExecutor
 
     private static async Task DeliverAsync(BotContext context, DeliverMessage result, CancellationToken ct)
     {
-        var payload = MessageEvaluation.Evaluate(result.Content);
+        var flowButtons = Flows.FlowRuntime.Bind(context, result.Content);
+        var payload = MessageEvaluation.Evaluate(flowButtons.Message);
         var chatId = RequireChatId(context);
         var previous = result.Edit ? result.Previous : null;
         if (previous is not null && previous.ChatId != chatId)
@@ -103,21 +105,29 @@ internal sealed partial class TelegramResultExecutor
             receipt = new MessageDelivery(chatId, primaryId!.Value, associated, payload.Message.Rich) { Media = payload.Attachments };
             context.DeliveredMessages.Add(receipt);
             committed = true;
-            context.DeliveryCommitted?.Invoke(receipt);
+            if (context.ConfirmDelivery is { } confirm)
+                await confirm(receipt);
+            result.DeliveryConfirmed?.Invoke(receipt);
+            flowButtons.Commit(receipt);
+            var failures = new List<Exception>();
+            try { context.DeliveryCommitted?.Invoke(receipt); }
+            catch (Exception exception) { failures.Add(exception); }
             var cleanup = previous is not null && !reuseMedia ? previous.AssociatedMessageIds.ToList() : new List<int>();
             if (replace && target is { } oldPrimary)
                 cleanup.Add(oldPrimary);
-            var failures = new List<Exception>();
-            foreach (var old in cleanup)
+            await OperationFinalization.RunAsync(context, "confirmed delivery cleanup", async token =>
             {
-                try { await DeleteOutputAsync(context, chatId, old, ct); }
-                catch (Exception exception) { failures.Add(exception); }
-            }
-            if (result.Content.Delivered is { } delivered)
-            {
-                try { await delivered(receipt, ct); }
-                catch (Exception exception) { failures.Add(exception); }
-            }
+                foreach (var old in cleanup)
+                {
+                    try { await DeleteOutputAsync(context, chatId, old, token); }
+                    catch (Exception exception) { failures.Add(exception); }
+                }
+                if (result.Content.Delivered is { } delivered)
+                {
+                    try { await delivered(receipt, token); }
+                    catch (Exception exception) { failures.Add(exception); }
+                }
+            });
             if (failures.Count != 0)
                 throw new MessageDeliveryException(receipt, failures);
         }
@@ -126,11 +136,16 @@ internal sealed partial class TelegramResultExecutor
             failure = exception;
             exception.Data["TelegramBotForge.View"] = result.Content.Origin;
             if (!committed)
-                foreach (var messageId in newlySent)
+            {
+                await OperationFinalization.RunAsync(context, "partial delivery cleanup", async token =>
                 {
-                    try { await DeleteOutputAsync(context, chatId, messageId, CancellationToken.None); }
-                    catch (Exception cleanupException) { exception.Data[$"TelegramBotForge.Cleanup.{messageId}"] = cleanupException; }
-                }
+                    foreach (var messageId in newlySent)
+                    {
+                        try { await DeleteOutputAsync(context, chatId, messageId, token); }
+                        catch (Exception cleanupException) { exception.Data[$"TelegramBotForge.Cleanup.{messageId}"] = cleanupException; }
+                    }
+                });
+            }
             throw;
         }
         finally

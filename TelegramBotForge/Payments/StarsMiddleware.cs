@@ -112,11 +112,20 @@ public sealed class StarsMiddleware : IBotMiddleware
 
             return result;
         }
-        catch
+        catch (Exception failure)
         {
-            // Not processed: allow it to be processed again.
-            await _processed.RemoveAsync(payment.TelegramPaymentChargeId, CancellationToken.None);
-            _logger.LogError("Payment {ChargeId} for {Product} ({Amount} Stars) failed in its action: give the user what they bought, or refund it",
+            try
+            {
+                await OperationFinalization.RunCleanupAsync(context, _logger, "payment rollback", token =>
+                    _processed.RemoveAsync(payment.TelegramPaymentChargeId, token).AsTask());
+            }
+            catch (Exception cleanup)
+            {
+                failure.Data["TelegramBotForge.PaymentCleanupError"] = cleanup;
+                _logger.LogError(cleanup, "Could not release failed payment {ChargeId}; reconcile its processed marker before retrying",
+                    payment.TelegramPaymentChargeId);
+            }
+            _logger.LogError(failure, "Payment {ChargeId} for {Product} ({Amount} Stars) failed in its action: give the user what they bought, or refund it",
                 payment.TelegramPaymentChargeId, code, payment.TotalAmount);
             throw;
         }
@@ -148,10 +157,12 @@ public sealed class StarsMiddleware : IBotMiddleware
         const string fallback = "Payment verification failed. Please try again.";
         try
         {
-            return services.GetRequiredService<PaymentDeclinedView>().RenderPlainText() is { Length: > 0 } text ? text : fallback;
+            return services.GetRequiredService<PaymentDeclinedView>().PlainText() is { Length: > 0 } text ? text : fallback;
         }
-        catch (InvalidOperationException)
+        catch (Exception exception)
         {
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("TelegramBotForge.Payments")
+                .LogError(exception, "Payment decline text failed; using the required plain-text fallback");
             return fallback;
         }
     }

@@ -214,7 +214,7 @@ internal sealed partial class TelegramResultExecutor : IBotResultExecutor
         var query = context.CallbackQuery
                     ?? throw new InvalidOperationException("AnswerCallback can only be returned for a button press.");
 
-        // With CallbackAckMode.Immediate the button was answered before the action ran.
+        // With CallbackAnswerMode.Immediate the button was answered before the action ran.
         if (context.CallbackAnswered)
         {
             // Telegram takes one answer per press, so a notification can no longer be shown. Said once, so it is noticed.
@@ -222,7 +222,7 @@ internal sealed partial class TelegramResultExecutor : IBotResultExecutor
             {
                 Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(_logger,
                     "Answer(\"{Text}\") of {Action} was not shown: buttons are answered as soon as they are pressed " +
-                    "(CallbackAckMode.Immediate). Call .AckCallbacks(CallbackAckMode.Manual) to show notifications and alerts. " +
+                    "(CallbackAnswerMode.Immediate). Call .AnswerModeCallbacks(CallbackAnswerMode.Manual) to show notifications and alerts. " +
                     "This warning is logged once.", answer.Text, context.HandledBy ?? "the action");
             }
 
@@ -352,7 +352,8 @@ internal sealed partial class TelegramResultExecutor : IBotResultExecutor
     {
         var receipt = new MessageDelivery(RequireChatId(context), messageId, [], rich);
         context.DeliveredMessages.Add(receipt);
-        context.DeliveryCommitted?.Invoke(receipt);
+        try { context.DeliveryCommitted?.Invoke(receipt); }
+        catch (Exception exception) { throw new MessageDeliveryException(receipt, [exception]); }
     }
 
     // A check before payment has no chat; answers go to the buyer's private chat.

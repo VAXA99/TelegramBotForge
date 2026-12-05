@@ -17,6 +17,23 @@ internal delegate object? ParameterBinder(BotContext context, IReadOnlyDictionar
 /// </summary>
 internal static class ParameterBinding
 {
+    public static bool IsDataParameter(ParameterInfo parameter, IReadOnlySet<string> placeholders)
+    {
+        if (placeholders.Contains(parameter.Name!)) return true;
+        if (parameter.GetCustomAttributes(true).Any(attribute => attribute.GetType().Name == "FromServicesAttribute")) return false;
+        var type = parameter.ParameterType;
+        if (type == typeof(BotContext) || type == typeof(CancellationToken) || type == typeof(CultureInfo)) return false;
+        if (type == typeof(string))
+            return parameter.Name is { } name && (name.Equals("text", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("query", StringComparison.OrdinalIgnoreCase) || name.Equals("args", StringComparison.OrdinalIgnoreCase));
+        if (type == typeof(string[])) return parameter.Name?.Equals("args", StringComparison.OrdinalIgnoreCase) == true;
+        return type == typeof(Update) || type == typeof(Message) || type == typeof(CallbackQuery) || type == typeof(User) ||
+               type == typeof(Chat) || type == typeof(BotMedia) || type == typeof(Location) || type == typeof(Venue) ||
+               type == typeof(Contact) || type == typeof(UsersShared) || type == typeof(ChatMemberUpdated) ||
+               type == typeof(InlineQuery) || type == typeof(IReadOnlyList<BotMedia>) || type == typeof(IEnumerable<BotMedia>) ||
+               type == typeof(BotMedia[]) || type == typeof(IReadOnlyList<Message>) || type == typeof(StarsOrder) || type == typeof(StarsPayment);
+    }
+
     public static bool TryCreate(
         ParameterInfo parameter,
         IReadOnlySet<string> placeholders,
@@ -99,13 +116,7 @@ internal static class ParameterBinding
 /// </summary>
 internal static class ValueConverter
 {
-    public static bool IsSupported(Type type)
-    {
-        var t = Nullable.GetUnderlyingType(type) ?? type;
-        return t == typeof(string) || t.IsEnum || t == typeof(Guid) || t == typeof(bool) ||
-               t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte) ||
-               t == typeof(double) || t == typeof(float) || t == typeof(decimal);
-    }
+    public static bool IsSupported(Type type) => RouteValueRules.IsSupported(type);
 
     public static bool TryConvert(string raw, Type type, out object? value)
     {
@@ -133,8 +144,8 @@ internal static class ValueConverter
             case TypeCode.Int64: ok = long.TryParse(raw, NumberStyles.Integer, invariant, out var l); value = l; return ok;
             case TypeCode.Int16: ok = short.TryParse(raw, NumberStyles.Integer, invariant, out var s); value = s; return ok;
             case TypeCode.Byte: ok = byte.TryParse(raw, NumberStyles.Integer, invariant, out var b); value = b; return ok;
-            case TypeCode.Double: ok = double.TryParse(raw, NumberStyles.Float, invariant, out var d); value = d; return ok;
-            case TypeCode.Single: ok = float.TryParse(raw, NumberStyles.Float, invariant, out var f); value = f; return ok;
+            case TypeCode.Double: ok = double.TryParse(raw, NumberStyles.Float, invariant, out var d) && double.IsFinite(d); value = d; return ok;
+            case TypeCode.Single: ok = float.TryParse(raw, NumberStyles.Float, invariant, out var f) && float.IsFinite(f); value = f; return ok;
             case TypeCode.Decimal: ok = decimal.TryParse(raw, NumberStyles.Number, invariant, out var m); value = m; return ok;
         }
 

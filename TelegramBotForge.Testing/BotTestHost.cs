@@ -183,7 +183,8 @@ public sealed class BotTestHost : IAsyncDisposable
 
             // Like the queues: button presses are answered on arrival unless the bot answers them itself.
             var answered = false;
-            if (update.CallbackQuery is { } query && _builder.CallbackAckMode == CallbackAckMode.Immediate)
+            if (update.CallbackQuery is { } query && _builder.CallbackAnswerMode == CallbackAnswerMode.Immediate &&
+                !_services.GetRequiredService<ActionRegistry>().ShouldDeferCallbackAnswer(update))
             {
                 await Telegram.AnswerCallbackQuery(query.Id, cancellationToken: ct);
                 answered = true;

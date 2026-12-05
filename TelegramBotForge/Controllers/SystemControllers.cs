@@ -11,7 +11,7 @@ internal static class ViewResults
     public static IBotResult From(BotMessage message) =>
         message.Media is null ? SendText.From(message) : SendMedia.From(message);
 
-    public static IBotResult? From(SystemView view) => view.RenderOrNull() is { } message ? From(message) : null;
+    public static IBotResult? From(SystemView view) => view.ContentOrNull() is { } message ? new DeliverMessage(message) : null;
 }
 
 /// <summary>

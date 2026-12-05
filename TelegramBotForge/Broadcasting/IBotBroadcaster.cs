@@ -20,7 +20,7 @@ namespace TelegramBotForge.Broadcasting;
 /// <code>
 /// var report = await broadcaster.SendAsync(
 ///     await users.ActiveIdsAsync(),
-///     news.Render(post),
+///     news.News(post),
 ///     new BroadcastOptions { OnUnreachable = (chatId, ct) => users.MarkInactiveAsync(chatId, ct) },
 ///     ct);
 /// logger.LogInformation("Sent {Sent}, unreachable {Unreachable}, failed {Failed}", report.Sent, report.Unreachable.Count, report.Failed.Count);
@@ -77,6 +77,9 @@ public sealed class BroadcastOptions
     /// <summary>
     /// Gets or sets a function called for each chat that can no longer get messages: the user blocked the bot,
     /// deleted the account, or the bot was removed from the group. Typically you mark the user inactive.
+    /// Receives an independent FinalizationTimeout budget; waiting ends at the deadline even if cancellation is ignored.
+    /// Failures are logged with the original send error and the chat remains Unreachable. Observe the token and own any
+    /// captured resources until the callback finishes; a timed-out callback may still be running.
     /// </summary>
     public Func<long, CancellationToken, ValueTask>? OnUnreachable { get; set; }
 

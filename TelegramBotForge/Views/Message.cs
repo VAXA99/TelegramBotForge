@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Telegram.Bot.Types.ReplyMarkups;
 using TelegramBotForge.Media;
 using TelegramBotForge.Results;
+using TelegramBotForge.Validation;
 
 namespace TelegramBotForge.Views;
 
@@ -12,10 +13,18 @@ public sealed class Message
     public static Message Create<TView>([CallerMemberName] string screen = "") =>
         new(typeof(TView).FullName + "." + screen, ViewMetadata.For(typeof(TView), screen), _ => { });
 
+    /// <summary>Starts an independent factory's screen with the frozen defaults injected by its bot container.</summary>
+    public static Message Create<TView>(ViewDefaults defaults, [CallerMemberName] string screen = "")
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        return new(typeof(TView).FullName + "." + screen, ViewMetadata.For(typeof(TView), screen), _ => { }, defaults: defaults.Freeze());
+    }
+
     internal string Origin { get; }
     internal bool Rich { get; }
     internal Content[] Content { get; }
     internal Action<PaginationOptions> ConfigurePagination { get; }
+    internal ViewDefaults Defaults { get; }
     internal Func<MessageDelivery, CancellationToken, Task>? Delivered { get; }
     internal Func<CancellationToken, Task>? Finished { get; }
     internal TimeSpan? Lifetime { get; }
@@ -23,7 +32,7 @@ public sealed class Message
 
     internal Message(string origin, bool rich, Action<PaginationOptions> configurePagination,
         Content[]? content = null, Func<MessageDelivery, CancellationToken, Task>? delivered = null, object? lineage = null,
-        Func<CancellationToken, Task>? finished = null, TimeSpan? lifetime = null)
+        Func<CancellationToken, Task>? finished = null, TimeSpan? lifetime = null, ViewDefaults? defaults = null)
     {
         Origin = origin;
         Rich = rich;
@@ -33,11 +42,48 @@ public sealed class Message
         Finished = finished;
         Lifetime = lifetime;
         Lineage = lineage ?? new object();
+        Defaults = defaults ?? new ViewDefaults().Freeze();
     }
 
-    private Message Append(Content content) => new(Origin, Rich, ConfigurePagination, [.. Content, content], Delivered, Lineage, Finished, Lifetime);
+    private Message Append(Content content) => new(Origin, Rich, ConfigurePagination, [.. Content, content], Delivered, Lineage, Finished, Lifetime, Defaults);
+    internal Message MapButtons(Func<BotButton, BotButton> map) =>
+        new(Origin, Rich, ConfigurePagination, Map(Content, map), Delivered, Lineage, Finished, Lifetime, Defaults);
+
+    internal bool HasFlowButtons => ContainsFlowButtons(Content);
+
+    private static bool ContainsFlowButtons(IEnumerable<Content> content) => content.Any(part => part switch
+    {
+        ButtonsContent row => row.Buttons.Any(button => button.FlowNavigation is not null),
+        ComponentContent component => ContainsFlowButtons(component.Body),
+        DetailsContent details => ContainsFlowButtons(details.Body),
+        _ => false
+    });
+
+    private Content[] Map(Content[] content, Func<BotButton, BotButton> map) => content.Select(part => part switch
+    {
+        ButtonsContent row => row with { Buttons = row.Buttons.Select(map).ToArray() },
+        ComponentContent component => component with { Body = Map(component.Body, map) },
+        DetailsContent details => details with { Body = Map(details.Body, map) },
+        _ => part
+    }).ToArray();
     public Message Heading(Text content) => Append(new InlineContent(content, true));
     public Message Paragraph(Text content) => Append(new InlineContent(content, false));
+
+    /// <summary>
+    /// Appends each prepared validation error as a paragraph. NotRun and Valid return this message unchanged.
+    /// The optional renderer composes escaped inline content; this method only describes content.
+    /// </summary>
+    public Message ValidationErrors(ValidationResult validation, Func<ValidationError, Text>? render = null)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        if (validation.Status != ValidationStatus.Invalid)
+            return this;
+
+        var message = this;
+        foreach (var error in validation.Errors)
+            message = message.Paragraph(render is null ? Text.Plain(error.Message) : render(error));
+        return message;
+    }
     public Message Link(Text label, string url) => Paragraph(Text.Link(label, url));
     public Message Space() => Append(new SpaceContent());
     public Message RawHtml(string trustedHtml) => Append(new RawContent(trustedHtml ?? throw new ArgumentNullException(nameof(trustedHtml))));
@@ -52,7 +98,7 @@ public sealed class Message
     }
     public Message Pagination(int page, int totalPages, Func<int, string> route, Action<PaginationOptions>? configure = null)
     {
-        var options = ViewDefaults.Current.CreatePaginationOptions();
+        var options = Defaults.CreatePaginationOptions();
         ConfigurePagination(options);
         configure?.Invoke(options);
         var total = Math.Max(1, totalPages);
@@ -66,7 +112,7 @@ public sealed class Message
         Action<PaginationOptions>? configure = null)
     {
         var window = PageWindow.Of(items.Count, page, pageSize);
-        var options = ViewDefaults.Current.CreatePaginationOptions();
+        var options = Defaults.CreatePaginationOptions();
         ConfigurePagination(options);
         configure?.Invoke(options);
         var info = new PageInfo(window.Page, window.TotalPages, route, options, Rich, items.Count, pageSize);
@@ -90,7 +136,7 @@ public sealed class Message
     private Content[] ComponentBody(Func<Message, Message> component)
     {
         ArgumentNullException.ThrowIfNull(component);
-        var seed = new Message(Origin, Rich, ConfigurePagination);
+        var seed = new Message(Origin, Rich, ConfigurePagination, defaults: Defaults);
         var result = component(seed) ?? throw new InvalidOperationException($"View {Origin}: component returned null.");
         if (result.Lineage != seed.Lineage)
             throw new InvalidOperationException($"View {Origin}: components must append to their supplied message.");
@@ -104,13 +150,13 @@ public sealed class Message
         : throw new ArgumentException($"View {Origin}: Video requires video media.", nameof(video));
     public Message Slideshow(IEnumerable<MediaFile> media) => Append(new MediaContent(media.ToArray()));
     public Message OnDelivered(Func<MessageDelivery, CancellationToken, Task> callback) =>
-        new(Origin, Rich, ConfigurePagination, Content, callback ?? throw new ArgumentNullException(nameof(callback)), Lineage, Finished, Lifetime);
+        new(Origin, Rich, ConfigurePagination, Content, callback ?? throw new ArgumentNullException(nameof(callback)), Lineage, Finished, Lifetime, Defaults);
 
     public Message Finally(Func<CancellationToken, Task> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         return new(Origin, Rich, ConfigurePagination, Content, Delivered, Lineage,
-            Finished is { } previous ? token => ResultLifecycleExtensions.FinishAsync(() => previous(token), callback) : callback, Lifetime);
+            Finished is { } previous ? token => ResultLifecycleExtensions.FinishAsync(() => previous(token), _ => callback(token)) : callback, Lifetime, Defaults);
     }
 
     public Message Finally(Action callback)
@@ -128,7 +174,7 @@ public sealed class Message
     public Message DeleteAfter(TimeSpan delay)
     {
         ResultLifecycleExtensions.ValidateDelay(delay);
-        return new(Origin, Rich, ConfigurePagination, Content, Delivered, Lineage, Finished, delay);
+        return new(Origin, Rich, ConfigurePagination, Content, Delivered, Lineage, Finished, delay, Defaults);
     }
 }
 

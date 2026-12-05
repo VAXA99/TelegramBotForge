@@ -6,7 +6,7 @@ namespace TelegramBotForge.Views;
 
 /// <summary>
 /// Legacy evaluated payload. New view factories return <see cref="Message"/> descriptions. The action decides how it is delivered,
-/// for example <c>Reply(view.Render(model))</c> or <c>Edit(view.Render(model))</c>.
+/// View methods return Message; this low-level payload is used by message evaluation and delivery.
 /// </summary>
 /// <param name="Text">The text. With <paramref name="Media"/>, it is the caption (Telegram allows up to 1024 characters).</param>
 /// <param name="Keyboard">An inline keyboard, a reply keyboard, or a keyboard removal. Edits only accept inline keyboards.</param>

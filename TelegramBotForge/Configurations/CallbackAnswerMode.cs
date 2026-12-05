@@ -2,13 +2,14 @@ namespace TelegramBotForge.Configurations;
 
 /// <summary>
 /// Defines when the runtime answers a callback query to clear the inline button's loading state.
-/// Set with <see cref="TelegramBotBuilder.AckCallbacks"/>.
+/// Set with <see cref="TelegramBotBuilder.AnswerModeCallbacks"/>.
 /// </summary>
-public enum CallbackAckMode
+public enum CallbackAnswerMode
 {
     /// <summary>
     /// Answers the button press as soon as the update arrives, before the action runs.
     /// The button feels responsive, but an action cannot show its own notification or alert: <c>Answer(...)</c> is ignored.
+    /// Callbacks that might be rejected by RequirePrivateChat defer the answer so the refusal can be displayed.
     /// </summary>
     Immediate,
 

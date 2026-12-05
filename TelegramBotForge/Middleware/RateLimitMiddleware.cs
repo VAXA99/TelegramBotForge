@@ -125,7 +125,7 @@ public class RateLimitMiddleware : IBotMiddleware
 
         // A pressed button is always answered, so its loading spinner stops; the message becomes its notification.
         if (context.CallbackQuery is not null)
-            return Task.FromResult<IBotResult?>(new AnswerCallback(view?.RenderPlainText()));
+            return Task.FromResult<IBotResult?>(new AnswerCallback(view?.PlainText()));
 
         return Task.FromResult(view is null || context.ChatId is null ? null : ViewResults.From(view));
     }

@@ -25,6 +25,11 @@ namespace TelegramBotForge.Telemetry;
 /// <item><c>telegrambot.floodcontrol.wait</c> (histogram, s): how long messages waited for Telegram's limits.</item>
 /// <item><c>telegrambot.broadcast.messages</c> (counter): broadcast messages, by <c>outcome</c> (sent, blocked, failed).</item>
 /// <item><c>telegrambot.queue.length</c> (gauge): updates waiting in the queues.</item>
+/// <item><c>telegrambot.deletions.pending</c> and <c>telegrambot.deletions.oldest.age</c> (gauges): pending expiry receipts and oldest age in seconds, per live scheduler.</item>
+/// <item><c>telegrambot.deletions.delay</c> (histogram, s): delay from the due time to the start of deletion.</item>
+/// <item><c>telegrambot.deletions</c> (counter): expiry receipts by outcome, including rejected schedules and abandoned work.</item>
+/// <item><c>telegrambot.deletions.message_ids.pending</c> and <c>telegrambot.deletions.payload.bytes</c> (gauges): retained IDs and their payload bytes, excluding object overhead.</item>
+/// <item><c>telegrambot.memory.managed</c> and <c>telegrambot.memory.working_set</c> (gauges, bytes): process managed heap and working set.</item>
 /// </list>
 /// Traces: one <c>telegram.update</c> activity per update, with a child activity for every Bot API call.
 /// </remarks>
@@ -65,12 +70,22 @@ public static class BotTelemetry
     internal static readonly Counter<long> BroadcastMessages = Meter.CreateCounter<long>(
         "telegrambot.broadcast.messages", "{message}", "Messages sent by broadcasts.");
 
+    internal static readonly Counter<long> DeletionEvents = Meter.CreateCounter<long>(
+        "telegrambot.deletions", "{receipt}", "Delayed deletions by outcome: scheduled, completed, failed, cancelled, rejected or abandoned.");
+
+    internal static readonly Histogram<double> DeletionDelay = Meter.CreateHistogram<double>(
+        "telegrambot.deletions.delay", "s", "Delay between the scheduled deletion time and the start of its attempt.");
+
     private static Func<long>? _queueLength;
 
     static BotTelemetry()
     {
         Meter.CreateObservableGauge("telegrambot.queue.length", () => _queueLength?.Invoke() ?? 0, "{update}",
             "Updates waiting in the queues.");
+        Meter.CreateObservableGauge("telegrambot.memory.managed", () => GC.GetTotalMemory(false), "By",
+            "Managed heap size for the process; includes other application components.");
+        Meter.CreateObservableGauge("telegrambot.memory.working_set", () => Environment.WorkingSet, "By",
+            "Resident working set for the process; includes other application components.");
     }
 
     internal static void ObserveQueueLength(Func<long> length) => _queueLength = length;

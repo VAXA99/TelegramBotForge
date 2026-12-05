@@ -378,5 +378,8 @@ public sealed class DeliveryMechanismTests
         }
         public Task<MessageDelivery> EditAsync(long chatId, int messageId, Message message, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<MessageDelivery> EditAsync(MessageDelivery previous, Message message, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<MessageDelivery> SendAsync(long chatId, Func<BotContext, CancellationToken, Task<Message>> screen, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<MessageDelivery> EditAsync(long chatId, int messageId, Func<BotContext, CancellationToken, Task<Message>> screen, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<MessageDelivery> EditAsync(MessageDelivery previous, Func<BotContext, CancellationToken, Task<Message>> screen, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

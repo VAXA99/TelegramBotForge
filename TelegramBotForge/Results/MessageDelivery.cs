@@ -22,4 +22,7 @@ public sealed class MessageDelivery
 }
 
 /// <summary>Delivers a structured message. A previous receipt enables cleanup across multi-message screen updates.</summary>
-public sealed record DeliverMessage(Message Content, bool Edit = false, int? MessageId = null, MessageDelivery? Previous = null) : IBotResult;
+public sealed record DeliverMessage(Message Content, bool Edit = false, int? MessageId = null, MessageDelivery? Previous = null) : IBotResult
+{
+    internal Action<MessageDelivery>? DeliveryConfirmed { get; init; }
+}

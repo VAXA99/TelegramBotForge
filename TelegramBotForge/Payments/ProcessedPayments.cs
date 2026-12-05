@@ -4,8 +4,8 @@ using Telegram.Bot;
 namespace TelegramBotForge.Payments;
 
 /// <summary>
-/// Remembers which payments were processed, so the same payment is never handled twice,
-/// for example when Telegram delivers the update again after a webhook error.
+/// Records charge markers to suppress repeated successful payment processing while a marker is retained.
+/// The marker and application business changes are not one transaction; applications must provide idempotent business operations.
 /// The default keeps them in memory for 30 days; register your own with <c>UseProcessedPayments&lt;T&gt;()</c>
 /// to survive restarts.
 /// </summary>
@@ -17,7 +17,9 @@ public interface IProcessedPayments
     ValueTask<bool> TryAddAsync(string chargeId, CancellationToken ct);
 
     /// <summary>
-    /// Forgets a payment, so it can be processed again. Called when its action failed.
+    /// Forgets a payment, so it can be processed again. Called with an independent finalization token when its action failed.
+    /// Waiting ends at FinalizationTimeout even if the singleton store ignores cancellation. Late failures are observed and logged.
+    /// A failure or timeout is logged alongside the original action error; reconcile the marker before retrying.
     /// </summary>
     ValueTask RemoveAsync(string chargeId, CancellationToken ct);
 }

@@ -56,6 +56,7 @@ public static class DependencyInjection
 
         var builder = new TelegramBotBuilder(services);
         services.AddSingleton(builder);
+        services.AddSingleton(provider => builder.ViewDefaults.Freeze());
 
         services.AddOptions<TelegramBotConfiguration>().Bind(section).ValidateOnStart();
         services.AddSingleton<IValidateOptions<TelegramBotConfiguration>, TelegramBotConfigurationValidator>(
@@ -66,7 +67,15 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<BotIdentity>();
         services.TryAddScoped<BotContextScope>();
+        services.TryAddScoped<BotOperationLifetime>();
+        services.TryAddScoped<IBotOperationLifetime>(provider => provider.GetRequiredService<BotOperationLifetime>());
         services.TryAddScoped<BotContext>(provider => provider.GetRequiredService<BotContextScope>().Required);
+        services.TryAddScoped<ViewData>();
+        services.AddOptions<Interactions.InteractionOptions>();
+        services.TryAddScoped<Interactions.IInteractionRejectionHandler, Interactions.InteractionRejectionHandler>();
+        services.TryAddScoped<Flows.FlowRuntime>();
+        services.TryAddSingleton<Validation.IBotValidationMessageFormatter, Validation.CodeValidationMessageFormatter>();
+        services.TryAddScoped<IPrivateChatRejectionHandler, PrivateChatRejectionHandler>();
         services.TryAddScoped<Input.TemporaryInput>();
         services.TryAddScoped<Input.ITemporaryInput>(provider => provider.GetRequiredService<Input.TemporaryInput>());
         services.TryAddSingleton<IStateStorage, InMemoryStateStorage>();
@@ -120,7 +129,7 @@ public static class DependencyInjection
     /// </summary>
     private static readonly (string Key, string Replacement)[] MovedToCode =
     [
-        ("CallbackAckMode", ".AckCallbacks(CallbackAckMode.Manual)"),
+            ("CallbackAckMode", ".AnswerModeCallbacks(CallbackAnswerMode.Manual)"),
         ("KeyStrategy", ".QueueBy(QueueKeyStrategy.ChatAndUser)"),
         ("MaxDegreeOfParallelismPerChat", ".ParallelPerQueue(2)"),
         ("ConversationStateTtlMinutes", ".KeepStateFor(TimeSpan.FromHours(12))"),

@@ -3,10 +3,12 @@ using System.Diagnostics;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using TelegramBotForge.Controllers;
+using TelegramBotForge.Configurations;
 using TelegramBotForge.Results;
 using TelegramBotForge.Telemetry;
 using TelegramBotForge.Views;
@@ -22,13 +24,18 @@ internal sealed class TelegramBotBroadcaster : IBotBroadcaster
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger _logger;
     private readonly IBotMessageSender _sender;
+    private readonly TimeSpan _finalizationTimeout;
+    private readonly TimeProvider _time;
 
-    public TelegramBotBroadcaster(ITelegramBotClient bot, IServiceScopeFactory scopes, ILoggerFactory loggers, IBotMessageSender sender)
+    public TelegramBotBroadcaster(ITelegramBotClient bot, IServiceScopeFactory scopes, ILoggerFactory loggers, IBotMessageSender sender,
+        IOptions<TelegramBotConfiguration> options, TimeProvider time)
     {
         _bot = bot;
         _scopes = scopes;
         _logger = loggers.CreateLogger("TelegramBotForge.Broadcast");
         _sender = sender;
+        _finalizationTimeout = options.Value.FinalizationTimeout;
+        _time = time;
     }
 
     public Task<BroadcastReport> SendAsync(IEnumerable<long> chatIds, Views.Message message, BroadcastOptions? options = null, CancellationToken ct = default)
@@ -157,7 +164,8 @@ internal sealed class TelegramBotBroadcaster : IBotBroadcaster
                 unreachable.Add(chatId);
                 BotTelemetry.BroadcastMessages.Add(1, new KeyValuePair<string, object?>("outcome", "unreachable"));
                 if (options.OnUnreachable is not null)
-                    await SafeAsync(() => options.OnUnreachable(chatId, CancellationToken.None), chatId);
+                    await SafeAsync(() => OperationFinalization.RunCleanupAsync(_finalizationTimeout, _time, _logger,
+                        "broadcast unreachable callback", token => options.OnUnreachable(chatId, token).AsTask()), chatId, ex);
             }
             catch (Exception ex)
             {
@@ -187,31 +195,24 @@ internal sealed class TelegramBotBroadcaster : IBotBroadcaster
     /// </summary>
     private async Task<MessageDelivery> SendLegacyAsync(long chatId, BotMessage message, CancellationToken ct)
     {
-        var scope = _scopes.CreateAsyncScope();
-        var services = scope.ServiceProvider;
         var sentId = 0;
-        var update = new Update { Message = new Message { Chat = new Chat { Id = chatId, Type = chatId > 0 ? Telegram.Bot.Types.Enums.ChatType.Private : Telegram.Bot.Types.Enums.ChatType.Supergroup } } };
         var bot = new CapturingBotClient(_bot, id => sentId = id);
-        var context = new BotContext(update, bot, services, ct);
-        services.GetRequiredService<Hosting.BotContextScope>().Initialize(context);
-        await ResultLifecycleExtensions.WithDeliveryAsync(context, () => ResultLifecycleExtensions.FinishAsync(async () =>
+        await using var operation = await Hosting.BotOperation.OpenAsync(_scopes, Hosting.BotOperationMode.BackgroundDelivery, ct, bot: bot, chatId: chatId);
+        return await operation.RunAsync(async context =>
         {
-            var executor = services.GetRequiredService<IBotResultExecutor>();
+            var executor = context.Services.GetRequiredService<IBotResultExecutor>();
             await ResultLifecycleExtensions.ExecuteAsync(context, ViewResults.From(message), executor.ExecuteAsync, ct);
-        }, _ => scope.DisposeAsync().AsTask(), context));
-        return context.Deliveries.LastOrDefault() ?? new MessageDelivery(chatId, sentId, [], message.Rich);
+            return context.Deliveries.LastOrDefault() ?? new MessageDelivery(chatId, sentId, [], message.Rich);
+        });
     }
 
     /// <summary>
     /// 403: blocked by the user, kicked from the group, deactivated user. 400: chat not found, user deactivated.
     /// </summary>
     internal static bool IsUnreachable(ApiRequestException ex) =>
-        ex.ErrorCode == 403 ||
-        ex.ErrorCode == 400 && (ex.Message.Contains("chat not found", StringComparison.OrdinalIgnoreCase) ||
-                                ex.Message.Contains("deactivated", StringComparison.OrdinalIgnoreCase) ||
-                                ex.Message.Contains("PEER_ID_INVALID", StringComparison.OrdinalIgnoreCase));
+        DeliveryErrors.Classify(ex).Kind == DeliveryFailureKind.UnreachableRecipient;
 
-    private async Task SafeAsync(Func<ValueTask> callback, long chatId)
+    private async Task SafeAsync(Func<Task> callback, long chatId, Exception failure)
     {
         try
         {
@@ -219,7 +220,8 @@ internal sealed class TelegramBotBroadcaster : IBotBroadcaster
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "OnUnreachable failed for chat {ChatId}", chatId);
+            failure.Data["TelegramBotForge.UnreachableCleanupError"] = ex;
+            _logger.LogError(failure, "OnUnreachable failed for chat {ChatId}: {CleanupError}", chatId, ex);
         }
     }
 

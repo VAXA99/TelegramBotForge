@@ -24,10 +24,14 @@ public sealed class TelegramBotConfigurationValidator : IValidateOptions<Telegra
 
         RequirePositive(errors, nameof(options.MaxGlobalConcurrency), options.MaxGlobalConcurrency);
         RequirePositive(errors, nameof(options.PerChatQueueCapacity), options.PerChatQueueCapacity);
+        RequirePositive(errors, nameof(options.MaxPendingDeletions), options.MaxPendingDeletions);
+        RequirePositive(errors, nameof(options.MaxPendingDeletionMessageIds), options.MaxPendingDeletionMessageIds);
         RequirePositive(errors, nameof(options.IdleChatTtlSeconds), options.IdleChatTtlSeconds);
         if (options.AlbumWaitMilliseconds is < 50 or > 5000)
             errors.Add($"{nameof(options.AlbumWaitMilliseconds)} must be between 50 and 5000, but was {options.AlbumWaitMilliseconds}.");
         RequirePositive(errors, nameof(options.TelegramHttpTimeoutSeconds), options.TelegramHttpTimeoutSeconds);
+        if (options.FinalizationTimeout <= TimeSpan.Zero || options.FinalizationTimeout.TotalMilliseconds > uint.MaxValue - 1)
+            errors.Add($"{nameof(options.FinalizationTimeout)} must be positive and at most 4294967294 milliseconds.");
         RequirePositive(errors, nameof(options.TelegramConnectTimeoutSeconds), options.TelegramConnectTimeoutSeconds);
         RequirePositive(errors, nameof(options.TelegramPooledConnectionIdleTimeoutSeconds), options.TelegramPooledConnectionIdleTimeoutSeconds);
         RequirePositive(errors, nameof(options.TelegramPooledConnectionLifetimeSeconds), options.TelegramPooledConnectionLifetimeSeconds);

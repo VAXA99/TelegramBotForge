@@ -127,11 +127,11 @@ public sealed class ChatState
 internal static class StateNames
 {
     /// <summary>
-    /// <c>Registration.Age</c> becomes <c>"Registration.Age"</c>. The enum type name keeps two enums with the same member names apart.
+    /// Enum states include assembly name, full type name and numeric value. String state names remain unchanged.
     /// </summary>
     public static string Of(object state) => state switch
     {
-        Enum value => $"{value.GetType().Name}.{value}",
+        Enum value => "TelegramBotForge.State:" + EnumIdentity.Key(value, nameof(state)),
         string name when !string.IsNullOrWhiteSpace(name) => name,
         _ => throw new ArgumentException($"A state must be an enum value or a non-empty string, but was {state?.GetType().Name ?? "null"}.")
     };

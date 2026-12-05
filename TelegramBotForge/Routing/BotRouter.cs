@@ -14,11 +14,16 @@ internal sealed class BotRouter
 
     public async Task<IBotResult?> RouteAsync(BotContext context, CancellationToken ct)
     {
+        if (!Interactions.InteractionRuntime.Extract(context))
+            return await Interactions.InteractionRuntime.RejectAsync(context);
         if (context.State?.Current is { } state)
             UpdateTrace.SetState(state);
 
         foreach (var action in _registry.Actions)
         {
+            if (context.CallbackData?.StartsWith(Flows.FlowNavigationRoute.Prefix, StringComparison.Ordinal) == true &&
+                !action.Routes.Any(route => route is Flows.FlowNavigationRoute))
+                continue;
             ct.ThrowIfCancellationRequested();
             if (!action.TryMatch(context, out var values))
                 continue;

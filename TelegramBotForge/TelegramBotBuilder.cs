@@ -3,7 +3,9 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 using TelegramBotForge.Configurations;
+using TelegramBotForge.Hosting;
 using TelegramBotForge.Middleware;
 using TelegramBotForge.Payments;
 using TelegramBotForge.Routing;
@@ -20,7 +22,7 @@ namespace TelegramBotForge;
 /// <example>
 /// <code>
 /// builder.Services.AddTelegramBot(builder.Configuration)
-///     .AckCallbacks(CallbackAckMode.Manual)
+///     .AnswerModeCallbacks(CallbackAnswerMode.Manual)
 ///     .QueueBy(QueueKeyStrategy.ChatAndUser)
 ///     .KeepStateFor(TimeSpan.FromHours(6))
 ///     .UseMiddleware&lt;EnsureUserMiddleware&gt;()
@@ -41,6 +43,7 @@ public sealed class TelegramBotBuilder
     private readonly List<Assembly> _assemblies = [];
 
     internal TelegramBotBuilder(IServiceCollection services) => Services = services;
+    internal ViewDefaults ViewDefaults { get; } = new();
 
     /// <summary>
     /// Gets the service collection, for registering your own services.
@@ -60,8 +63,9 @@ public sealed class TelegramBotBuilder
     internal List<Action<IServiceProvider, ActionRegistry>> StartupChecks { get; } = [];
 
     internal bool StarsEnabled { get; set; }
+    internal Dictionary<Type, Func<IServiceProvider, string?>> SystemTexts { get; } = [];
 
-    internal CallbackAckMode CallbackAckMode { get; private set; } = CallbackAckMode.Immediate;
+    internal CallbackAnswerMode CallbackAnswerMode { get; private set; } = CallbackAnswerMode.Immediate;
 
     internal QueueKeyStrategy QueueKeyStrategy { get; private set; } = QueueKeyStrategy.Chat;
 
@@ -95,22 +99,25 @@ public sealed class TelegramBotBuilder
         var overrides = FindOverrides(systemView);
         var type = overrides.Count == 1 ? overrides[0] : systemView;
 
-        var view = (SystemView)ActivatorUtilities.CreateInstance(provider, type);
+        var view = (SystemView)ViewRegistration.Create(provider, type);
         view.Configure(provider.GetRequiredService<IOptions<TelegramBotConfiguration>>().Value);
+        if (type == systemView && SystemTexts.TryGetValue(systemView, out var text))
+            view.ConfigureText(() => text(provider), provider.GetRequiredService<ILoggerFactory>().CreateLogger("TelegramBotForge.SystemMessages"));
         return view;
     }
 
     /// <summary>
-    /// Sets when button presses are answered. The default is <see cref="Configurations.CallbackAckMode.Immediate"/>:
-    /// answered on arrival, and <c>Answer(...)</c> in actions is ignored. Use <see cref="Configurations.CallbackAckMode.Manual"/>
+    /// Sets when button presses are answered. The default is <see cref="Configurations.CallbackAnswerMode.Immediate"/>:
+    /// answered on arrival, and <c>Answer(...)</c> in actions is ignored. Use <see cref="Configurations.CallbackAnswerMode.Manual"/>
     /// when your actions show notifications or alerts with <c>Answer(...)</c>.
+    /// Nonprivate callbacks that might require a private-chat refusal defer the immediate answer until routing.
     /// </summary>
-    public TelegramBotBuilder AckCallbacks(CallbackAckMode mode)
+    public TelegramBotBuilder AnswerModeCallbacks(CallbackAnswerMode mode)
     {
         if (!Enum.IsDefined(mode))
             throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown callback mode.");
 
-        CallbackAckMode = mode;
+        CallbackAnswerMode = mode;
         return this;
     }
 
@@ -312,7 +319,7 @@ public sealed class TelegramBotBuilder
     public TelegramBotBuilder ConfigureViews(Action<ViewDefaults> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        configure(ViewDefaults.Current);
+        configure(ViewDefaults);
         return this;
     }
 
@@ -351,6 +358,11 @@ public sealed class TelegramBotBuilder
     /// </summary>
     internal void RunStartupChecks(IServiceProvider provider, ActionRegistry registry)
     {
+        _ = provider.GetRequiredService<ViewDefaults>();
+        ViewRegistration.ValidateLifetimes(Services);
+        if (Services.Any(service => (service.ServiceType == typeof(IBotOperationLifetime) || service.ServiceType == typeof(BotOperationLifetime)) &&
+                service.Lifetime != ServiceLifetime.Scoped))
+            throw new InvalidOperationException("IBotOperationLifetime must be scoped to one bot operation.");
         if (!StarsEnabled)
         {
             var paymentActions = registry.Actions

@@ -1,17 +1,18 @@
 # Annotated message factories
 
-Views are discovered in the same assemblies as controllers and use constructor injection. The default lifetime is scoped;
-`[View(Lifetime = ServiceLifetime.Singleton)]` remains available. `View` is a convenience base with an instance `Message()`
-factory. It has no required override. Public methods can take zero, one, or several arguments and return `Message`,
-`Task<Message>` or `ValueTask<Message>`.
+Views are discovered in the same assemblies as controllers. The library initializes protected `Context` and `ViewData`
+before a View is returned by DI. View subclasses cannot be singletons. Controllers prepare data in `ViewData`, call
+screen methods directly and choose `Reply` or `Edit`. Methods return `Message`, `Task<Message>` or `ValueTask<Message>`;
+no screen lookup annotation, resolver, string path or terminal rendering call is involved.
+See [ViewData and operation scopes](view-data.md) for the complete architecture and middleware example.
 
 ```csharp
 using TelegramBotForge.Views;
 
 public sealed class MenuView : View
 {
-    public Message Start(string name) => Message()
-        .Heading($"Welcome, {name}")
+    public Message Start() => Message()
+        .Heading($"Welcome, {ViewData.Get<string>("name")}")
         .Paragraph("Choose an action")
         .Row(Buttons.Callback("Continue", "start:next").Style(ButtonStyle.Primary));
 }
@@ -19,36 +20,68 @@ public sealed class MenuView : View
 public sealed class MenuController(MenuView menu) : BotController
 {
     [Command("start")]
-    public IBotResult Start() => Reply(menu.Start("Guest"));
+    public IBotResult Start()
+    {
+        ViewData.Set("name", "Guest");
+        return Reply(menu.Start());
+    }
 
     [Callback("menu")]
-    public IBotResult Menu() => Edit(menu.Start("Guest"));
+    public IBotResult Menu()
+    {
+        ViewData.Set("name", "Guest");
+        return Edit(menu.Start());
+    }
 }
 ```
 
 There is no renderer dependency, generated companion method, rendering option, or terminal build call.
 `Reply(string)` and `Edit(string)` retain their existing HTML behavior; use a message factory for escaped text.
 
+## View defaults
+
+```csharp
+builder.ConfigureViews(defaults =>
+{
+    defaults.BackText = "Back";
+    defaults.Pagination(page => page.Previous("Previous").Next("Next"));
+});
+```
+
+Defaults belong to this builder/DI container, not the process. Configuration is frozen at startup or first resolution;
+later changes throw. Pagination configuration runs once for the frozen snapshot, and each message gets its own options
+copy before View-level and per-call overrides. Scoped View subclasses capture their container's defaults automatically.
+Independent factories can inject ViewDefaults and use `Message.Create<MyFactory>(defaults)`; bare
+`Message.Create<MyFactory>()` has standard defaults without an ambient bot. Do not capture mutable runtime state in
+configuration delegates. See [container-local defaults](runtime-consistency.md#container-local-view-defaults).
+
 ## Asynchronous screens
 
-Load data and build the screen in one method. The controller explicitly awaits construction and chooses delivery:
+Business-service calls belong to the controller, not the View. Async screen methods remain supported for construction;
+ordinary awaits retain the same Context and ViewData:
 
 ```csharp
 [View(Rich = true)]
-public sealed class ProfileView(IProfileService profiles) : View
+public sealed class ProfileView : View
 {
-    public async Task<Message> OpenAsync(long userId, CancellationToken ct)
+    public async Task<Message> OpenAsync(CancellationToken ct)
     {
-        var profile = await profiles.GetAsync(userId, ct);
+        await Task.Yield();
+        ct.ThrowIfCancellationRequested();
+        var profile = ViewData.Get<Profile>("profile");
         return Message().Heading(profile.Name).Paragraph(profile.Description);
     }
 }
 
-public sealed class ProfileController(ProfileView view) : BotController
+public sealed class ProfileController(IProfileService profiles, ProfileView view) : BotController
 {
     [Command("profile")]
-    public async Task<IBotResult> Open(CancellationToken ct) =>
-        Reply(await view.OpenAsync(Context.UserId!.Value, ct));
+    public async Task<IBotResult> Open(CancellationToken ct)
+    {
+        var profile = await profiles.GetAsync(Context.UserId!.Value, ct);
+        ViewData.Set("profile", profile);
+        return Reply(await view.OpenAsync(ct));
+    }
 }
 ```
 
@@ -58,14 +91,80 @@ checks apply to all three return types. Startup validation and caching inspect m
 Construction errors and cancellation remain action errors/cancellation in the existing pipeline; no screen delivery
 happens before construction succeeds. Synchronous screens are unchanged.
 
+## Validation results in a screen
+
+`context.Validation` is a read-only result for the current update. Its `Status` is `NotRun` initially,
+`Valid` after a completed check without errors, or `Invalid` with errors in validator order.
+Each error exposes `Code`, a read-only snapshot of `Arguments`, and a prepared localized `Message`.
+The action pipeline records completed conversion and `[ValidateWith]` checks; application code reads the result.
+See [declarative validation](validation.md) for typed validators, feedback and Flow integration.
+
+Read the current result from the base View's Context; do not copy it into ViewData:
+
+```csharp
+public sealed class AgeView : View
+{
+    public Message BuildAge() => Message()
+        .Heading("Возраст")
+        .Paragraph("Сколько вам лет?")
+        .ValidationErrors(Context.Validation);
+}
+```
+
+Controllers and views use the same update context, including asynchronous view calls. The View sees the latest validation
+snapshot each time it builds a message. The controller returns `Reply(view.BuildAge())` or `Edit(view.BuildAge())`.
+
+`ValidationErrors` returns the original message for `NotRun` and `Valid`. For `Invalid`, it returns a new
+message with one paragraph per error, preserving the original content and error order. Strings go through
+`Text` escaping in both standard and rich messages. Customize inline formatting with:
+
+```csharp
+message.ValidationErrors(context.Validation, render: error => Text.Bold(error.Message));
+```
+
+For a different layout, inspect `context.Validation.Status` and `context.Validation.Errors` directly.
+Rendering does not run validation, translate again, send messages or modify conversation state. Results
+belong to one update context, never to `ChatState`; the next update starts at `NotRun`, even in the same chat.
+Collections are read-only copies; argument objects themselves are not deep-cloned.
+
+### Localizing validation messages
+
+Register one `IBotValidationMessageFormatter` from `TelegramBotForge.Validation` in DI to convert validator
+codes and arguments into plain text. It may use your resources or localization service; the library has
+no dependency on any application-specific localization service:
+
+```csharp
+using System.Globalization;
+using TelegramBotForge.Validation;
+
+public sealed class ValidationMessages : IBotValidationMessageFormatter
+{
+    public string Format(string code, IReadOnlyList<object?> arguments, CultureInfo culture) => code switch
+    {
+        "age.minimum" when culture.TwoLetterISOLanguageName == "ru" =>
+            string.Format(culture, "Минимальный возраст: {0}", arguments.ToArray()),
+        "age.minimum" => string.Format(culture, "Minimum age: {0}", arguments.ToArray()),
+        _ => code
+    };
+}
+
+builder.Services.AddScoped<IBotValidationMessageFormatter, ValidationMessages>();
+builder.Services.AddTelegramBot(builder.Configuration).UseLocalization();
+```
+
+The formatter is resolved from the current update's services, so scoped dependencies are supported. It is
+called once per error when the library records the check, with `context.Culture` (or `CurrentUICulture` when
+localization is disabled). Views receive the resulting text. Without a custom formatter, `Message` is the
+error code unchanged. Return text without HTML; use `Text` in the view to add formatting safely.
+
 ## Mode and method identity
 
 ```csharp
 [View(Rich = true)]
 public sealed class NavigationView(ILocalizationService localization) : View
 {
-    public Message Start(string title, string greeting) => Message()
-        .Heading(title).Paragraph(greeting);
+    public Message Start() => Message()
+        .Heading(ViewData.Get<string>("title")).Paragraph(ViewData.Get<string>("greeting"));
 
     [Standard]
     public Message Support() => Message()
@@ -78,11 +177,12 @@ public sealed class NavigationView(ILocalizationService localization) : View
 public sealed class CatalogView : View
 {
     [Rich]
-    public Message Product(string name) => Message().Heading(name);
+    public Message Product() => Message().Heading(ViewData.Get<string>("productName"));
 }
 ```
 
 The nearest explicit method annotation wins, then the nearest inherited `[View]` annotation, then standard mode.
+The controller sets these ViewData keys before calling the screen; the examples omit that repeated preparation.
 An override with no annotation inherits its overridden method's annotation; an explicit annotation on an override replaces it.
 A method declaring both `[Rich]` and `[Standard]`, including a conflicting declaration in its override chain, fails validation.
 Class annotation inheritance includes the DI lifetime.
@@ -139,12 +239,16 @@ keyboards fails, and edits accept only inline keyboards.
 Pagination reuses `PaginationOptions`, `PageInfo`, `PageWindow`, and view/application defaults:
 
 ```csharp
-public Message Products(IReadOnlyList<Product> products, int page) => Message()
-    .Heading("Products")
-    .Page(products, page, 5,
-        (body, visible, info) => body.Buttons(visible,
-            product => Buttons.Callback(product.Name, $"product:{product.Id}")),
-        pageNumber => $"products:{pageNumber}");
+public Message Products()
+{
+    var products = ViewData.Get<IReadOnlyList<Product>>("products");
+    var page = ViewData.Get<int>("page");
+    return Message().Heading("Products")
+        .Page(products, page, 5,
+            (body, visible, info) => body.Buttons(visible,
+                product => Buttons.Callback(product.Name, $"product:{product.Id}")),
+            pageNumber => $"products:{pageNumber}");
+}
 ```
 
 Validation checks callback bytes (1-64), row size (8), total buttons (100), keyboard compatibility, HTML structure,
@@ -181,8 +285,8 @@ public static class ProfileCard
 [View(Rich = true)]
 public sealed class ProfileView : View
 {
-    public Message Profile(ProfileModel model) => Message()
-        .Component(body => ProfileCard.Append(body, model))
+    public Message Profile() => Message()
+        .Component(body => ProfileCard.Append(body, ViewData.Get<ProfileModel>("profile")))
         .Row(Buttons.Callback("Next", "profiles:next").Style(ButtonStyle.Primary));
 }
 ```
@@ -195,11 +299,13 @@ No business rules, media selection, localization keys or product-specific emoji 
 ## Explicit raw HTML
 
 ```csharp
-public Message Custom(string title, string trustedHtml, string description) => Message()
-    .Heading(title).RawHtml(trustedHtml).Paragraph(description);
+public Message Custom() => Message()
+    .Heading(ViewData.Get<string>("title"))
+    .RawHtml(ViewData.Get<string>("trustedHtml"))
+    .Paragraph(ViewData.Get<string>("description"));
 
 [Standard]
-public Message Notice(string trustedHtml) => Message().RawHtml(trustedHtml);
+public Message Notice() => Message().RawHtml(ViewData.Get<string>("trustedHtml"));
 ```
 
 Raw insertion preserves markup unchanged and inherits the root's annotated mode. It still passes through payload
@@ -244,7 +350,8 @@ primary message ID, associated media IDs and mode. The primary is always the mes
 a media-only standard screen uses an invisible text anchor. Persist receipts in application storage as needed.
 
 ```csharp
-return Edit(profile.Profile(model)
+ViewData.Set("profile", model);
+return Edit(profile.Profile()
     .OnDelivered((receipt, ct) => tracker.SaveAsync(receipt, ct)), previousReceipt);
 ```
 
@@ -276,7 +383,7 @@ with arbitrary `ReplyMarkup`, media, invoices, edits and replacement sends:
 ```csharp
 return new SendText("Choose users", keyboard)
     .OnDelivered((receipt, ct) => tracker.SaveAsync(receipt, ct))
-    .Finally(() => gate.Release());
+    .Finally(() => metrics.ResultFinished());
 ```
 
 For `MultiResult`, the callback runs once per confirmed receipt, in result order, before the next item executes.
@@ -289,17 +396,25 @@ Result observers run after the individual message result's execution and its mes
 if that execution reported post-delivery errors. Multiple observers run in declaration order and are all attempted for
 the confirmed receipt. Observer failures use `MessageDeliveryException`, retain earlier errors and stop the sequence
 before the next result. Enclosing result `Finally` callbacks run after the delivery observers regardless of fluent-call
-order. Observers receive the delivery cancellation token; finalizers continue to receive an independent token.
+order. Observers and finalizers receive independent bounded finalization tokens, not the main delivery token.
 
 `Finally` runs after a result has been attempted, including validation/API errors, callback errors and cancellation.
-It receives `CancellationToken.None` so shutdown cancellation cannot skip releasing an application lock:
+It receives a finalization token independent of main-operation cancellation. The budget defaults to 30 seconds via
+`TelegramBotConfiguration:FinalizationTimeout`; the token can expire, so completion code must honor it:
 
 ```csharp
-return Reply(profile.Profile(model)
+Context.RegisterForDispose(lease);
+ViewData.Set("profile", model);
+return Reply(profile.Profile()
     .OnDelivered((receipt, ct) => tracker.SaveAsync(receipt, ct)))
     .DeleteAfter(TimeSpan.FromMinutes(5))
-    .Finally(() => gate.Release());
+    .Finally(ct => audit.ResultFinishedAsync(ct));
 ```
+
+Register an acquired disposable lease immediately, before preparation that might throw. Operation-owned resources remain
+available through delivery and awaited callbacks and are then disposed before DI scope disposal. Do not put the same lease
+in using/await using or a disposing Finally after registration. Finally is result-specific, not the operation root;
+an error before constructing its result cannot execute that finalizer. See [operation lifetime](operation-lifetime.md).
 
 Both `IBotResult` and `Message` offer `Finally(Action)`, `Finally(Func<Task>)` and
 `Finally(Func<CancellationToken, Task>)`. A finalizer attached to a `MultiResult` covers the whole sequence,
@@ -317,14 +432,24 @@ The delay accepts zero through 4294967294 milliseconds. Scheduling uses the regi
 in-memory queue: pending deletions are lost on shutdown/restart. Telegram permissions and deletion limits still apply.
 Editing a message does not cancel a previously scheduled deletion of its IDs.
 
+`MaxPendingDeletions` bounds pending receipts, including the active deletion, to 100000 by default. Overflow reports a
+post-delivery error with the confirmed receipt and does not prevent structured delivery observers or finalizers from
+running. That new receipt was not scheduled for expiry. Pending schedules are never evicted silently; unfinished work
+is logged on shutdown. See [capacity, metrics and stress tests](load-testing.md).
+
 After a successful action, conversation state is saved before result execution as before. Changes made later by
 `OnDelivered` or `Finally` are saved by the update dispatcher after the complete result chain, including finalizers
 added by outer application middleware, before the update scope/conversation lock is released. These later mutations
 are saved even if delivery, cleanup or a callback throws, or delivery is cancelled; partial callback changes are retained.
-Action failures still do not save action changes. Post-delivery storage uses a non-cancelled token; storage failures
+Action failures still do not save action changes. Post-delivery storage uses a separate bounded finalization token; storage failures
 propagate to the dispatcher and are logged, retaining the delivery error as well if both fail. Delivery does not roll
 back action state. Only modified state is saved; clearing it removes the stored record. Background sends have no
 conversation state; their callbacks own any application persistence.
+
+Nested finalization shares its active phase's token/deadline; a later independent phase, such as final state persistence,
+gets a new budget. This is not a hard total operation timeout. Cancellation is cooperative: the library awaits callbacks
+and registered DisposeAsync rather than abandoning them and disposing their services underneath them. Notification
+attempts use their policy's CompletionTimeout override. See [bounded finalization](runtime-consistency.md#bounded-finalization).
 
 Broadcasts count every confirmed chat exactly once in `Sent`. `BroadcastReport.PostDeliveryErrors` maps chats with
 post-delivery errors (including `BroadcastOptions.OnSent`) to `MessageDeliveryException` with receipts and original
@@ -333,6 +458,65 @@ errors. It is a diagnostic subset of `Sent`, not another progress category. Such
 `OnSent` is attempted for a confirmed delivery even if its earlier callback failed; its existing cancellation token
 is preserved and any resulting cancellation error is recorded as a post-delivery error. Sending errors before
 confirmation retain their previous failed/unreachable/cancelled classification and retry behavior.
+Unlike Message.OnDelivered, broadcaster OnSent runs outside the completed per-send operation scope. Broadcaster
+factories likewise run before that scope; they are not scoped View factories. See [background operation boundaries](runtime-consistency.md#one-operation-boundary).
+
+## Deleting processed input
+
+`DeleteInput` from `TelegramBotForge.Results` wraps an `IBotResult`, including null. Constructing the result only
+captures the requested IDs and timing; input is resolved from the executing `BotContext`, and no request is sent early.
+
+```csharp
+return result.DeleteInput();
+return menu.DeleteInput(when: InputDeletionTiming.BeforeResponse);
+return result.DeleteInput(messageIds: processedIds);
+return result.DeleteInput(messageIds: processedIds, when: InputDeletionTiming.BeforeResponse);
+```
+
+Without `messageIds`, the selection is the original incoming Message or **all original messages of the current album**.
+This applies to text, location, contact, photo and other media messages. For partial album acceptance, the application
+must pass the processed items' `SourceMessageId` values explicitly; unselected album items remain. See the
+[album example](stars-and-media.md#media-source-ids). An explicit empty set deletes nothing. Duplicate IDs are removed,
+and the supplied collection is copied when the wrapper is created, so later application changes do not alter it.
+
+At execution, the complete selection is checked and fixed before attempting the wrapped response or deleting any input.
+Every explicit ID must be a source message of the current operation, in its source chat; invalid IDs raise
+`ArgumentException`. Bot messages are excluded. `CallbackQuery.Message` is never user input, and callbacks, edits,
+inline queries and other unsupported updates select nothing by default. Explicit nonempty selections on those updates
+are invalid. This API does not delete editors, prompts or unrelated output, and does not change ordinary `DeleteMessage`.
+
+| Timing | Execution order |
+|---|---|
+| `AfterResponse` (default) | Validate the input selection, execute the whole nested result, then delete input only on success. |
+| `BeforeResponse` | Validate the input selection, delete it, then execute the nested result. A deletion error stops the response. |
+
+With a null response, only input deletion runs. AfterResponse waits for every nested MultiResult item, OnDelivered
+observer and inner Finally callback to succeed; an error or cancellation in any of them preserves input. BeforeResponse
+deletions are not rolled back if the later response fails. Execution and deletion use the current execution token.
+Multiple selected messages are deleted sequentially; an error or cancellation stops the remaining deletions.
+
+Only Telegram's specific 400 "message to delete not found" response is ignored as an already completed deletion.
+Other 400 errors, permission errors and server errors propagate without custom retries. If deletion fails after a
+confirmed wrapped response, `MessageDeliveryException.Delivery` retains its actual receipt and `Flatten()` retains the
+original deletion error. Do not resend a confirmed response. A failure inside the nested response retains its existing
+error classification and earlier confirmed receipts in `context.Deliveries`; AfterResponse never proceeds to deletion.
+
+Input deletion creates no delivery receipts or OnDelivered notifications. Existing observers still see actual response
+receipts, and DeleteAfter schedules only delivered response messages. Both
+`result.DeleteAfter(delay).DeleteInput()` and `result.DeleteInput().DeleteAfter(delay)` retain that behavior.
+Both `result.AsInteraction(group).DeleteInput()` and `result.DeleteInput().AsInteraction(group)` are supported;
+Interaction still requires one structured delivery. Wrapper position can affect side-effect ordering, not shape validity.
+
+An outer Finally covers the wrapped result, including deletion, but not middleware/action work before that result exists.
+An inner Finally belongs to the response, so it runs before AfterResponse deletion; with BeforeResponse,
+it is not reached if deletion fails first.
+
+```csharp
+IBotResult? response = shouldReply ? new SendText("Saved") : null;
+return response.DeleteInput().Finally(ct => audit.ResultFinishedAsync(ct));
+```
+
+Use Context.RegisterForDispose or injected IBotOperationLifetime for disposable resources acquired earlier in the operation.
 
 ## Migration
 
@@ -353,19 +537,17 @@ After:
 ```csharp
 public sealed class WelcomeView : View
 {
-    public Message Welcome(string name) => Message()
-        .Heading("Welcome").Paragraph(name)
+    public Message Welcome() => Message()
+        .Heading("Welcome").Paragraph(ViewData.Get<string>("name"))
         .Row(Buttons.Callback("Next", "next"));
 }
-// controller: Reply(welcome.Welcome(name))
 ```
 
-`View<T>`, `Build`, `Render`, `IView`, `MessageBuilder`, `BotMessage`, legacy result factories and controller overloads
-remain compatibility APIs. `View.Build` becomes virtual with a descriptive default failure if legacy `Render()` is called
-on a new factory-only view. Legacy `Line($"...")` still treats literal segments as HTML and escapes interpolations;
-`RawHtml`, `Raw(...)`, and `Line(Raw(...))` retain their behavior. New message strings always escape their entire value.
-Both paths share button serialization, callback/keyboard checks and the result executor. Built-in system-view override
-hooks continue to use `BotMessage`/`Build` for compatibility; broadcasting supports both message APIs.
+The controller now calls `ViewData.Set("name", name)` followed by `Reply(welcome.Welcome())` or `Edit(welcome.Welcome())`.
+`View<T>`, `Build`/`Render`, `ViewBase`, `IView`, `IView<T>` and `IBotView` are removed. There is no compatibility adapter or
+parallel legacy View implementation. Migrate system-view overrides to `public override Message Content()` as well.
+Standalone `MessageBuilder`/`BotMessage` remain low-level message/delivery types, not an alternate View contract.
+New message strings always escape their entire value; use `RawHtml` only for trusted markup.
 
 Source compatibility considerations: adding `Views.Message` may require a type alias where Telegram's `Message` is also
 imported. `[View]` annotations now inherit mode and lifetime. Editing no longer treats every 400 as permission to send a

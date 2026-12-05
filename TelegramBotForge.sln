@@ -8,6 +8,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TelegramBotForge.Testing", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TelegramBotForge.Tests", "TelegramBotForge.Tests\TelegramBotForge.Tests.csproj", "{BEFC4165-2DEF-4C6E-BD94-82B1ED7F1AB2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TelegramBotForge.Generators", "TelegramBotForge.Generators\TelegramBotForge.Generators.csproj", "{ACA94372-C011-4B54-BA46-B1FAE96C5320}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TelegramBotForge.Generators.Tests", "TelegramBotForge.Generators.Tests\TelegramBotForge.Generators.Tests.csproj", "{F82FE5E5-199A-4658-9250-614F760D0A28}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,6 +22,30 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|x64.Build.0 = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Debug|x86.Build.0 = Debug|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|x64.ActiveCfg = Release|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|x64.Build.0 = Release|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|x86.ActiveCfg = Release|Any CPU
+		{ACA94372-C011-4B54-BA46-B1FAE96C5320}.Release|x86.Build.0 = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|x64.Build.0 = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Debug|x86.Build.0 = Debug|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|x64.ActiveCfg = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|x64.Build.0 = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|x86.ActiveCfg = Release|Any CPU
+		{F82FE5E5-199A-4658-9250-614F760D0A28}.Release|x86.Build.0 = Release|Any CPU
 		{1EAC2013-300E-4ADE-B65B-C0CAD6C110F2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{1EAC2013-300E-4ADE-B65B-C0CAD6C110F2}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1EAC2013-300E-4ADE-B65B-C0CAD6C110F2}.Debug|x64.ActiveCfg = Debug|Any CPU

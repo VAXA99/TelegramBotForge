@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using TelegramBotForge.Configurations;
 
 namespace TelegramBotForge.Views;
@@ -7,16 +8,16 @@ namespace TelegramBotForge.Views;
 /// <summary>
 /// The base of the messages the library itself shows: unknown command, error, rate limit, <c>/paysupport</c>
 /// and declined payment. Each one shows its configured text by default.
-/// To redefine one, derive from it and override <c>Build</c>; the library finds your class in your project and uses it instead.
+/// To redefine one, derive from it and override <c>Content</c>; the library finds your class in your project and uses it instead.
 /// A view that adds nothing sends nothing.
 /// </summary>
 /// <example>
 /// <code>
 /// public sealed class MyUnknownCommandView : UnknownCommandView
 /// {
-///     protected override void Build(MessageBuilder message) => message
-///         .Line($"🤔 I don't know that one.")
-///         .Row(Button("📋 Menu", "menu"));
+///     public override Message Content() => Message()
+///         .Paragraph("🤔 I don't know that one.")
+///         .Row(Buttons.Callback("📋 Menu", "menu"));
 /// }
 /// </code>
 /// </example>
@@ -42,27 +43,49 @@ public abstract class SystemView : View
     protected TelegramBotConfiguration Configuration { get; private set; } = new();
 
     internal void Configure(TelegramBotConfiguration configuration) => Configuration = configuration;
+    private Func<string?>? _text;
+    private ILogger? _logger;
+    private protected bool HasConfiguredText => _text is not null;
+    internal void ConfigureText(Func<string?> text, ILogger logger) { _text = text; _logger = logger; }
+
+    private protected string? ResolveText(string? fallback, bool required = false)
+    {
+        if (_text is null) return fallback;
+        try
+        {
+            var text = _text();
+            return required && string.IsNullOrWhiteSpace(text) ? fallback : text;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "System text for {ViewType} failed; using the standard response without invoking Error again", GetType().Name);
+            return fallback;
+        }
+    }
 
     /// <summary>
-    /// Renders the message, or returns <c>null</c> when the view adds nothing.
+    /// Builds the notification. Return an empty Message() description to suppress it.
     /// </summary>
-    internal BotMessage? RenderOrNull()
+    public abstract Message Content();
+
+    internal Message? ContentOrNull()
     {
-        var message = CreateBuilder();
-        Build(message);
-        return message.IsEmpty ? null : message.Build();
+        var message = Content();
+        return message.Content.Length == 0 ? null : message;
     }
 
     /// <summary>
     /// Renders the message as plain text, for places where Telegram allows nothing else.
     /// </summary>
     /// <exception cref="InvalidOperationException">The view has buttons or media.</exception>
-    internal string? RenderPlainText()
+    internal string? PlainText()
     {
-        if (RenderOrNull() is not { } message)
+        if (ContentOrNull() is not { } description)
             return null;
+        var payload = MessageEvaluation.Evaluate(description);
+        var message = payload.Message;
 
-        if (message.Keyboard is not null || message.Media is not null || message.Rich)
+        if (message.Keyboard is not null || payload.Attachments.Length != 0 || message.Rich)
         {
             throw new InvalidOperationException(
                 $"View {GetType().Name}: Telegram shows this message as plain text, so it cannot have buttons or media or be a rich message.");
@@ -72,13 +95,10 @@ public abstract class SystemView : View
     }
 
     /// <summary>
-    /// Adds a configured text as a line, unless it is empty.
+    /// Adds configured text to a supplied Message unless empty.
     /// </summary>
-    private protected static void AddText(MessageBuilder message, string? text)
-    {
-        if (!string.IsNullOrWhiteSpace(text))
-            message.Text(text);
-    }
+    private protected static Message AddText(Message message, string? text) =>
+        string.IsNullOrWhiteSpace(text) ? message : message.Paragraph(text);
 }
 
 /// <summary>
@@ -87,7 +107,7 @@ public abstract class SystemView : View
 public class UnknownCommandView : SystemView
 {
     /// <inheritdoc/>
-    protected override void Build(MessageBuilder message) => AddText(message, Configuration.UnknownCommandMessage);
+    public override Message Content() => AddText(Message(), ResolveText(Configuration.UnknownCommandMessage));
 }
 
 /// <summary>
@@ -96,7 +116,7 @@ public class UnknownCommandView : SystemView
 public class ErrorView : SystemView
 {
     /// <inheritdoc/>
-    protected override void Build(MessageBuilder message) => AddText(message, Configuration.FallbackErrorMessage);
+    public override Message Content() => AddText(Message(), ResolveText(Configuration.FallbackErrorMessage));
 }
 
 /// <summary>
@@ -106,7 +126,7 @@ public class ErrorView : SystemView
 public class RateLimitView : SystemView
 {
     /// <inheritdoc/>
-    protected override void Build(MessageBuilder message) => AddText(message, Configuration.RateLimit?.Message);
+    public override Message Content() => AddText(Message(), ResolveText(Configuration.RateLimit?.Message));
 }
 
 /// <summary>
@@ -115,7 +135,9 @@ public class RateLimitView : SystemView
 public class PaySupportView : SystemView
 {
     /// <inheritdoc/>
-    protected override void Build(MessageBuilder message) => AddText(message, Configuration.Stars?.PaySupportMessage);
+    public override Message Content() => AddText(Message(), ResolveText(
+        string.IsNullOrWhiteSpace(Configuration.Stars?.PaySupportMessage) && HasConfiguredText
+            ? "Please contact the bot's support." : Configuration.Stars?.PaySupportMessage, required: true));
 }
 
 /// <summary>
@@ -125,5 +147,5 @@ public class PaySupportView : SystemView
 public class PaymentDeclinedView : SystemView
 {
     /// <inheritdoc/>
-    protected override void Build(MessageBuilder message) => AddText(message, Configuration.Stars?.DeclineMessage);
+    public override Message Content() => AddText(Message(), ResolveText(Configuration.Stars?.DeclineMessage, required: true));
 }

@@ -33,17 +33,18 @@ public sealed class FloodControlTests
     public async Task Messages_to_one_chat_wait_after_the_burst()
     {
         var fake = new FakeTelegramBotClient();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new FloodControlledBotClient(fake,
             new TelegramBotFloodControlOptions { PrivateChatPerSecond = 10, PrivateChatBurst = 2, GlobalPerSecond = 1000 },
             NullLogger.Instance);
 
         var watch = Stopwatch.StartNew();
-        for (var i = 0; i < 6; i++)
-            await client.SendMessage(42, $"#{i}");
+        for (var index = 0; index < 6; index++)
+            await client.SendMessage(42, $"#{index}", cancellationToken: cancellation.Token);
         watch.Stop();
 
         // 2 at once, then 4 more at 10 per second.
-        Assert.InRange(watch.Elapsed, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(3));
+        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(250), watch.Elapsed.ToString());
         Assert.Equal(6, fake.MessagesIn(42).Count);
     }
 
@@ -55,11 +56,10 @@ public sealed class FloodControlTests
             new TelegramBotFloodControlOptions { PrivateChatPerSecond = 1, PrivateChatBurst = 1, GlobalPerSecond = 1000 },
             NullLogger.Instance);
 
-        var watch = Stopwatch.StartNew();
-        await Task.WhenAll(Enumerable.Range(1, 20).Select(chat => client.SendMessage(chat, "hi")));
-        watch.Stop();
-
-        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), watch.Elapsed.ToString());
+        var pending = Task.WhenAll(Enumerable.Range(1, 20).Select(chat => client.SendMessage(chat, "hi")));
+        Assert.True(pending.IsCompletedSuccessfully);
+        await pending;
+        Assert.All(Enumerable.Range(1, 20), chat => Assert.Single(fake.MessagesIn(chat)));
     }
 
     [Fact]

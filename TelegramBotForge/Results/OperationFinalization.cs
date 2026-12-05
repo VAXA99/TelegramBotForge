@@ -34,13 +34,17 @@ internal static class OperationFinalization
         var observeCompletion = false;
         try
         {
+            var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var deadline = clock.CreateTimer(static state => ((TaskCompletionSource)state!).TrySetResult(),
+                expired, timeout, Timeout.InfiniteTimeSpan);
             var token = source.Token;
             pending = Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
                 return cleanup(token);
             }, CancellationToken.None);
-            await pending.WaitAsync(timeout, clock);
+            if (await Task.WhenAny(pending, expired.Task) != pending) throw new TimeoutException();
+            await pending;
         }
         catch (Exception exception) when (pending is not null &&
             (exception is TimeoutException || exception is OperationCanceledException && source.IsCancellationRequested))

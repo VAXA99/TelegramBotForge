@@ -44,7 +44,9 @@ public sealed class StarsMiddleware : IBotMiddleware
 
     private async Task<IBotResult?> PreCheckoutAsync(BotContext context, PreCheckoutQuery query, BotNext next, CancellationToken ct)
     {
-        var (order, problem) = await VerifyAsync(query, ct);
+        var (order, problem, change) = await VerifyAsync(query, ct);
+        if (order is null && change is not null)
+            return await PriceChangedAsync(context, query, change, problem, next, ct);
         if (order is null)
         {
             _logger.LogWarning("Declined a Stars order: {Problem}. Payload={Payload}, Amount={Amount} {Currency}",
@@ -60,12 +62,12 @@ public sealed class StarsMiddleware : IBotMiddleware
         {
             result = await next(context, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Without an answer the payment would hang until Telegram cancels it.
             _logger.LogError(ex, "The check before payment of \"{Product}\" failed, so the order was declined", order.Product.Code);
             UpdateTrace.MarkFailed();
-            return new AnswerPreCheckout(false, DeclineText(context.Services));
+            return new AnswerPreCheckout(false, BotErrors.Text(context, ex) ?? DeclineText(context.Services));
         }
 
         // The check must always be answered; without an answer from the action, the order is accepted.
@@ -96,7 +98,11 @@ public sealed class StarsMiddleware : IBotMiddleware
             context.UserId ?? payload.UserId,
             payment.TotalAmount,
             payment.TelegramPaymentChargeId,
-            parsed ? payload.OrderId : string.Empty);
+            parsed ? payload.OrderId : string.Empty)
+        {
+            InvoicePayload = payment.InvoicePayload,
+            Currency = payment.Currency
+        };
 
         try
         {
@@ -131,22 +137,64 @@ public sealed class StarsMiddleware : IBotMiddleware
         }
     }
 
-    private async Task<(StarsOrder? Order, string? Problem)> VerifyAsync(PreCheckoutQuery query, CancellationToken ct)
+    // An old invoice of a product that still exists reaches a [PriceChanged] action; the order is declined either way.
+    private async Task<IBotResult?> PriceChangedAsync(
+        BotContext context, PreCheckoutQuery query, StarsPriceChange change, string? problem, BotNext next, CancellationToken ct)
+    {
+        _logger.LogWarning("Declined a Stars order: {Problem}. Payload={Payload}, Amount={Amount} {Currency}",
+            problem, query.InvoicePayload, query.TotalAmount, query.Currency);
+        UpdateTrace.Mark("pre-checkout declined (price changed)");
+        var decline = new AnswerPreCheckout(false, DeclineText(context.Services));
+
+        context.StarsPriceChange = change;
+        context.BackgroundChatId ??= query.From.Id;
+        IBotResult? result;
+        try
+        {
+            result = await next(context, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "The price-changed action of \"{Product}\" failed", change.Product.Code);
+            UpdateTrace.MarkFailed();
+            return decline;
+        }
+
+        return result switch
+        {
+            null => decline,
+            _ when Answers(result) => result,
+            _ => decline.Then(result)
+        };
+    }
+
+    private async Task<(StarsOrder? Order, string? Problem, StarsPriceChange? Change)> VerifyAsync(PreCheckoutQuery query, CancellationToken ct)
     {
         if (!StarsPayload.TryParse(query.InvoicePayload, out var payload))
-            return (null, "the invoice payload is not valid");
+            return (null, "the invoice payload is not valid", null);
         if (!string.Equals(query.Currency, StarsPayload.Currency, StringComparison.Ordinal))
-            return (null, $"the currency is {query.Currency}, not Stars");
+            return (null, $"the currency is {query.Currency}, not Stars", null);
         if (payload.UserId != query.From.Id)
-            return (null, $"the invoice was made for user {payload.UserId}, but user {query.From.Id} pays");
+            return (null, $"the invoice was made for user {payload.UserId}, but user {query.From.Id} pays", null);
 
         var product = await _products.FindAsync(payload.ProductCode, ct);
         if (product is null)
-            return (null, $"product \"{payload.ProductCode}\" does not exist anymore");
+            return (null, $"product \"{payload.ProductCode}\" does not exist anymore", null);
+        var change = new StarsPriceChange(product, query.From.Id, query.TotalAmount, payload.Revision)
+        {
+            InvoicePayload = query.InvoicePayload
+        };
         if (product.Price != query.TotalAmount)
-            return (null, $"the price of \"{product.Code}\" changed from {query.TotalAmount} to {product.Price} Stars");
+            return (null, $"the price of \"{product.Code}\" changed from {query.TotalAmount} to {product.Price} Stars", change);
+        if (!string.Equals(product.Revision, payload.Revision, StringComparison.Ordinal))
+            return (null, $"\"{product.Code}\" changed from revision {payload.Revision ?? "(none)"} to {product.Revision ?? "(none)"}", change);
 
-        return (new StarsOrder(product, query.From.Id, payload.OrderId), null);
+        return (new StarsOrder(product, query.From.Id, payload.OrderId)
+        {
+            InvoicePayload = query.InvoicePayload,
+            Currency = query.Currency,
+            TotalAmount = query.TotalAmount
+        }, null, null);
     }
 
     /// <summary>

@@ -35,6 +35,27 @@ public sealed class BotLocalizationOptions
     /// </example>
     public Func<string, CultureInfo, string?>? TranslateCommand { get; set; }
 
+    /// <summary>Adapts an existing resource store. Null means the key is missing.</summary>
+    public Func<string, CultureInfo, string?>? Translate { get; set; }
+
+    /// <summary>Selects a cardinal suffix such as one, few, many or other. Override for additional languages or domain rules.</summary>
+    public Func<decimal, CultureInfo, string> PluralRule { get; set; } = CardinalPluralRules.Select;
+
+    /// <summary>
+    /// Gets or sets the translation key of validation codes, such as "Error.{code}" (the same template as <c>UseErrors</c>).
+    /// Unset: a validation error shows its code, unless an <c>IBotValidationMessageFormatter</c> is registered.
+    /// </summary>
+    public string? ValidationMessageKey { get; set; }
+
+    /// <summary>Gets or sets the format of <c>Strings.Date</c>. "d", the short date of the culture, by default.</summary>
+    public string DateFormat { get; set; } = "d";
+
+    /// <summary>Gets or sets the format of <c>Strings.DateTime</c>. "g", the short date and time of the culture, by default.</summary>
+    public string DateTimeFormat { get; set; } = "g";
+
+    /// <summary>Gets or sets the time zone dates are shown in, and in which "today" starts. UTC by default.</summary>
+    public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
+
     internal CultureInfo Default { get; private set; } = CultureInfo.GetCultureInfo("en");
 
     internal IReadOnlyList<CultureInfo> Supported { get; private set; } = [];

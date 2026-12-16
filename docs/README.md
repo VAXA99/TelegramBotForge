@@ -1,46 +1,21 @@
-# Documentation map
+# TelegramBotForge documentation · Документация
 
-Start with the [quick start](../README.md#quick-start). Examples use application-owned service/model types unless a
-library namespace is specified. Views build Message; controllers and background preparation choose data and delivery.
+| # | English | Русский |
+|---|---|---|
+| 1 | [Getting started](en/01-getting-started.md) | [Начало работы](ru/01-getting-started.md) |
+| 2 | [Routing](en/02-routing.md) | [Маршруты](ru/02-routing.md) |
+| 3 | [Views](en/03-views.md) | [Экраны (Views)](ru/03-views.md) |
+| 4 | [Results](en/04-results.md) | [Результаты](ru/04-results.md) |
+| 5 | [Conversations](en/05-conversations.md) | [Диалоги](ru/05-conversations.md) |
+| 6 | [Flows](en/06-flows.md) | [Flow: пошаговые формы](ru/06-flows.md) |
+| 7 | [Validation](en/07-validation.md) | [Проверка ввода](ru/07-validation.md) |
+| 8 | [Pipeline: users, errors, filters, timeouts](en/08-pipeline.md) | [Конвейер: пользователи, ошибки, фильтры, таймауты](ru/08-pipeline.md) |
+| 9 | [Localization](en/09-localization.md) | [Локализация](ru/09-localization.md) |
+| 10 | [Payments and media](en/10-payments-and-media.md) | [Оплата и файлы](ru/10-payments-and-media.md) |
+| 11 | [Background sending](en/11-background.md) | [Отправка в фоне](ru/11-background.md) |
+| 12 | [Testing](en/12-testing.md) | [Тестирование](ru/12-testing.md) |
+| 13 | [Generators and build-time checks](en/13-generators.md) | [Генераторы и проверки при сборке](ru/13-generators.md) |
+| 14 | [Production](en/14-production.md) | [Эксплуатация](ru/14-production.md) |
+| | [Contributing](en/contributing.md) | [Разработка библиотеки](ru/contributing.md) |
 
-## Application guides
-
-| Need | Guide |
-| --- | --- |
-| Prepare screen data, use Context and resolve scoped Views | [ViewData and scoped Views](view-data.md) |
-| Compose messages, media, pagination, receipts and result callbacks | [Messages and Views](views.md) |
-| Generate typed callback routes | [Routes](routes.md) |
-| Bind and validate action input with annotations | [Input validation](validation.md) |
-| Restrict selected actions to admins or add auditing | [Action filters](../README.md#filters) |
-| Model a multi-step conversation with explicit transitions | [Flow](flows.md) |
-| Guard the current opening of an ordinary interactive card | [Interactions](interactions-and-system-messages.md#typed-card-groups-and-individual-openings) |
-| Request correlated users/location input | [TemporaryInput](temporary-input.md) |
-| Preserve temporary input on selected callbacks | [Callback policy and PreserveTemporaryInput](temporary-input.md#callback-transitions) |
-| Localize simple system replies through scoped services | [SystemMessages](interactions-and-system-messages.md#runtime-system-texts-through-di) |
-| Process durable notification jobs with replaceable queues/leases | [Notifications](notifications.md) |
-| Keep an acquired resource alive through delivery and completion | [Operation lifetime](operation-lifetime.md) |
-| Understand retries, partial delivery, cancellation and restart boundaries | [Delivery guarantees](delivery-guarantees.md) |
-| Size delayed-deletion capacity and run queue/load tests | [Load tests and metrics](load-testing.md) |
-| Prepare a contextual View inside a background send scope | [Deferred background screens](runtime-consistency.md#deferred-background-screens) |
-| Deny a selected action outside a known private chat | [RequirePrivateChat](private-chats.md) |
-| Normalize a username or produce a plain @username | [TelegramUsername](telegram-username.md) |
-| Handle Stars payments and media source IDs | [Stars and media](stars-and-media.md) |
-
-## Runtime rules and migration
-
-- [Operation boundaries](runtime-consistency.md#one-operation-boundary): incoming vs background Context and independent scopes.
-- [Finalization budgets](runtime-consistency.md#bounded-finalization): cooperative deadlines independent of main cancellation; not a forced DisposeAsync timeout.
-- [View defaults](views.md#view-defaults): configuration is container-local and frozen, with explicit defaults for independent factories.
-- [Enum-state migration](runtime-consistency.md#typed-state-identity-breaking-storage-change): **breaking persisted-state change**; migrate/reset active records before deployment.
-- [Old View migration](views.md#migration): removed Build/Render/View interfaces, without compatibility adapters.
-- [Input validation migration](validation.md#replacing-a-manual-filter): move value checks from a manual filter to a typed validator and choose feedback separately.
-- [Resource ownership migration](operation-lifetime.md#aura-migration-example): register the lease instead of sending Dispose through DTO/View/Finally.
-- [Notification recovery](notifications.md#delivery-and-recovery): confirmed receipts, uncertain/partial delivery and explicit Retry/Hold trade-offs.
-
-Aura is not migrated automatically. The library does not own application business rules, storage schemas or transactions.
-
-## Library contributors
-
-See [architecture and structural review](architecture.md) for project dependencies, source responsibilities, validation
-commands and remaining improvement candidates. Runtime behavior is described in the guides above; review follow-ups
-are not additional guarantees or features already implemented.
+[CHANGELOG](../CHANGELOG.md) · [README (English)](../README.md) · [README (русский)](../README.ru.md)

@@ -30,7 +30,7 @@ internal sealed class BotCommandRegistrar
     /// <summary>
     /// A command of the menu and where it is shown.
     /// </summary>
-    internal sealed record MenuCommand(string Name, string Description, bool InPrivate, bool InGroups, bool Everywhere);
+    internal sealed record MenuCommand(string Name, string Description, bool InPrivate, bool InGroups, bool Everywhere, int Order = 0);
 
     /// <summary>
     /// The menus to set: one per scope that has commands, in each language.
@@ -89,11 +89,11 @@ internal sealed class BotCommandRegistrar
                     command.Description,
                     InPrivate: types is null || types.Contains(ChatType.Private),
                     InGroups: types is null || types.Contains(ChatType.Group) || types.Contains(ChatType.Supergroup),
-                    Everywhere: types is null));
+                    Everywhere: types is null, Order: command.Order));
             }
         }
 
-        return commands;
+        return commands.OrderBy(command => command.Order).ToList();
     }
 
     /// <summary>
@@ -130,7 +130,7 @@ internal sealed class BotCommandRegistrar
                     continue;
                 }
 
-                var list = commands.Where(includes)
+                var list = commands.Where(includes).OrderBy(command => command.Order)
                     .Select(command => new BotCommand(command.Name, Translate(command.Description, culture, localization)))
                     .ToList();
                 set.Add(new Menu(scope, code, list));

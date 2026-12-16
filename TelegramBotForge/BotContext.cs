@@ -181,6 +181,12 @@ public sealed class BotContext
     public StarsOrder? StarsOrder { get; internal set; }
 
     /// <summary>
+    /// Gets the old invoice paid after its product changed, set by the Stars middleware for <c>[PriceChanged]</c> actions.
+    /// Bound to <c>StarsPriceChange</c> parameters.
+    /// </summary>
+    public StarsPriceChange? StarsPriceChange { get; internal set; }
+
+    /// <summary>
     /// Gets the completed payment, set by the Stars middleware. Bound to <c>StarsPayment</c> parameters.
     /// </summary>
     public StarsPayment? StarsPayment { get; internal set; }
@@ -226,12 +232,19 @@ public sealed class BotContext
     internal TimeSpan? FinalizationTimeout { get; set; }
     internal CancellationTokenSource? FinalizationSource { get; set; }
     internal Func<CancellationToken, Task>? SaveStateAfterResult { get; set; }
+    internal HashSet<(long ChatId, int MessageId)> DeletedInput { get; } = [];
+    internal bool BestEffortInputDeletion { get; set; }
     private readonly List<TelegramBotForge.Results.MessageDelivery> _deliveries = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether the button press was already answered, so it is not answered twice.
     /// </summary>
     internal bool CallbackAnswered { get; set; }
+
+    internal List<Action> BeforeStateSave { get; } = [];
+    internal bool Confirmed { get; set; }
+    internal string? ButtonQuestion { get; set; }
+    internal Controllers.AskSession? Asked { get; set; }
 
     /// <summary>
     /// Gets or sets the action that processed the update, set by the router.
@@ -243,6 +256,47 @@ public sealed class BotContext
     /// </summary>
     public System.Globalization.CultureInfo? Culture { get; internal set; }
     internal bool SetCurrentCulture { get; set; }
+
+    /// <summary>
+    /// Switches the language for the rest of this update, including the screen sent as its answer,
+    /// for example right after the user picked a language. Unknown or unsupported codes fall back like the user's language does.
+    /// </summary>
+    /// <param name="language">A language code such as <c>"ru"</c> or <c>"pt-BR"</c>.</param>
+    public void SetCulture(string language)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        var options = Services.GetService<Localization.BotLocalizationOptions>();
+        var culture = options is null
+            ? CultureInfo.GetCultureInfo(language)
+            : options.Match(language) ?? options.Default;
+        Culture = culture;
+        SetCurrentCulture = options?.SetCurrentCulture ?? true;
+        CultureInfo.CurrentUICulture = culture;
+        if (SetCurrentCulture)
+            CultureInfo.CurrentCulture = culture;
+    }
+
+    /// <summary>
+    /// Gets when Telegram stops waiting for the answer to this update, or <c>null</c> when it has no limit.
+    /// A check before payment has one (<c>Stars:PreCheckoutTimeoutSeconds</c>); an action with <c>[Timeout]</c> gets its own.
+    /// </summary>
+    public DateTimeOffset? Deadline { get; internal set; }
+
+    /// <summary>Gets the current user found by <c>UseUsers</c>.</summary>
+    /// <exception cref="InvalidOperationException">No user of this type was found for this update.</exception>
+    public TUser User<TUser>() where TUser : class =>
+        CurrentUser as TUser ?? throw new InvalidOperationException(
+            $"This update has no user of type {typeof(TUser).Name}. Call UseUsers<{typeof(TUser).Name}, TResolver>() at startup; updates without a sender have no user.");
+
+    /// <summary>Gets the current user found by <c>UseUsers</c>, or returns false when this update has none.</summary>
+    public bool TryGetUser<TUser>([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TUser? user) where TUser : class
+    {
+        user = CurrentUser as TUser;
+        return user is not null;
+    }
+
+    internal object? CurrentUser { get; set; }
+    internal Func<CancellationToken, Task<TelegramBotForge.Results.IBotResult?>>? NewUser { get; set; }
 
     private IReadOnlyList<BotMedia>? _album;
     private BotMedia? _media;

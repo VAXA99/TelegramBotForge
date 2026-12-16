@@ -36,6 +36,12 @@ public sealed class Text
         ArgumentException.ThrowIfNullOrWhiteSpace(fallback);
         return new("tg-emoji", customEmojiId, Plain(fallback));
     }
+    /// <summary>A custom emoji declared once as a <see cref="BotEmoji"/>.</summary>
+    public static Text Emoji(BotEmoji emoji)
+    {
+        ArgumentNullException.ThrowIfNull(emoji);
+        return Emoji(emoji.Id, emoji.Fallback);
+    }
     public static Text Concat(params Text[] content) => new("span", "", content);
     public static Text Join(Text separator, IEnumerable<Text> content) => Concat(content
         .SelectMany((part, index) => index == 0 ? new[] { part } : new[] { separator, part }).ToArray());

@@ -49,6 +49,8 @@ public sealed class StateMiddleware : IBotMiddleware
 
         async Task SaveAsync(CancellationToken token)
         {
+            foreach (var flush in context.BeforeStateSave)
+                flush();
             if (!state.IsModified)
                 return;
             if (state.IsEmpty)

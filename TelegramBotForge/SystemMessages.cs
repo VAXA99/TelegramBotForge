@@ -13,6 +13,7 @@ public sealed class SystemMessageConfiguration<TService> where TService : class
     public void RateLimit(Func<TService, string?> text) => Set(typeof(RateLimitView), text);
     public void PaymentDeclined(Func<TService, string?> text) => Set(typeof(PaymentDeclinedView), text);
     public void PaySupport(Func<TService, string?> text) => Set(typeof(PaySupportView), text);
+    public void FlowExpired(Func<TService, string?> text) => Set(typeof(FlowExpiredView), text);
 
     private void Set(Type view, Func<TService, string?> text)
     {

@@ -26,6 +26,9 @@ public sealed class OnValidationFailureAttribute : Attribute
     }
 
     public ValidationFeedback Feedback { get; } = ValidationFeedback.Message;
+
+    /// <summary>Gets or sets whether the invalid message of the user is deleted after the error is shown.</summary>
+    public bool DeleteInput { get; set; }
     public Type? View { get; }
     public string? Method { get; }
 }

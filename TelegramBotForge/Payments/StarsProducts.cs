@@ -14,6 +14,12 @@ public sealed record StarsProduct(string Code, string Title, string Description,
     internal const int MaxCodeLength = 32;
 
     /// <summary>
+    /// Gets the version of what the product gives, such as "2" or "2026-12". An invoice remembers it,
+    /// and a payment for an older revision is declined: change it when the term or limits change without a new price.
+    /// </summary>
+    public string? Revision { get; init; }
+
+    /// <summary>
     /// Checks the product against Telegram's limits.
     /// </summary>
     /// <exception cref="ArgumentException">A value is outside Telegram's limits.</exception>
@@ -27,6 +33,8 @@ public sealed record StarsProduct(string Code, string Title, string Description,
             throw new ArgumentException($"Stars product \"{Code}\" needs a description of 1 to 255 characters.");
         if (Price < 1)
             throw new ArgumentException($"Stars product \"{Code}\" needs a price of at least 1 Star.");
+        if (Revision is not null && (Revision.Length is 0 or > 24 || !Revision.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')))
+            throw new ArgumentException($"Stars product \"{Code}\" has revision \"{Revision}\": use 1 to 24 letters, digits, '_', '-' or '.'.");
     }
 
     internal static bool IsValidCode(string? code) =>
@@ -98,7 +106,40 @@ public sealed class StarsCatalog : IStarsProducts
 /// <param name="Product">The product.</param>
 /// <param name="UserId">The buyer.</param>
 /// <param name="OrderId">The id of this order, created with the invoice.</param>
-public sealed record StarsOrder(StarsProduct Product, long UserId, string OrderId);
+public sealed record StarsOrder(StarsProduct Product, long UserId, string OrderId)
+{
+    /// <summary>Gets the raw invoice payload Telegram sent with the order.</summary>
+    public string InvoicePayload { get; init; } = "";
+
+    /// <summary>Gets the currency of the order: "XTR" for Stars.</summary>
+    public string Currency { get; init; } = StarsPayload.Currency;
+
+    /// <summary>Gets the amount the user is about to pay, in Stars.</summary>
+    public long TotalAmount { get; init; }
+}
+
+/// <summary>
+/// An old invoice that the user tried to pay after the product's price or revision changed. A <c>[PriceChanged]</c> action gets it
+/// as a parameter. The order is always declined; the action can tell the user and send a new invoice.
+/// </summary>
+/// <param name="Product">The product as it is now, with its new price and revision.</param>
+/// <param name="UserId">The buyer.</param>
+/// <param name="OldPrice">The price on the old invoice, in Stars.</param>
+/// <param name="OldRevision">The revision on the old invoice, or <c>null</c> if it had none.</param>
+public sealed record StarsPriceChange(StarsProduct Product, long UserId, long OldPrice, string? OldRevision)
+{
+    /// <summary>Gets the raw payload of the old invoice.</summary>
+    public string InvoicePayload { get; init; } = "";
+
+    /// <summary>Gets the current price, in Stars.</summary>
+    public long NewPrice => Product.Price;
+
+    /// <summary>Gets the current revision, or <c>null</c>.</summary>
+    public string? NewRevision => Product.Revision;
+
+    /// <summary>Gets whether the price changed; otherwise only the revision did.</summary>
+    public bool PriceChanged => OldPrice != Product.Price;
+}
 
 /// <summary>
 /// A completed payment. A <c>[Paid]</c> action gets it as a parameter. The Stars are already taken:
@@ -116,7 +157,17 @@ public sealed record StarsPayment(
     long UserId,
     long Amount,
     string ChargeId,
-    string OrderId);
+    string OrderId)
+{
+    /// <summary>Gets the raw invoice payload Telegram sent with the payment.</summary>
+    public string InvoicePayload { get; init; } = "";
+
+    /// <summary>Gets the currency of the payment: "XTR" for Stars.</summary>
+    public string Currency { get; init; } = StarsPayload.Currency;
+
+    /// <summary>Gets the amount paid, in Stars; the same as <see cref="Amount"/>.</summary>
+    public long TotalAmount => Amount;
+}
 
 /// <summary>
 /// The invoice payload: <c>tbf:stars:{product}:{userId}:{orderId}</c>. It ties every payment to a product, a buyer and an order.
@@ -126,10 +177,13 @@ internal readonly record struct StarsPayload(string ProductCode, long UserId, st
     public const string Prefix = "tbf:stars:";
     public const string Currency = "XTR";
 
-    public static StarsPayload New(string productCode, long userId) => new(productCode, userId, Guid.NewGuid().ToString("N"));
+    public static StarsPayload New(string productCode, long userId, string? revision = null) =>
+        new(productCode, userId, Guid.NewGuid().ToString("N")) { Revision = revision };
+
+    public string? Revision { get; init; }
 
     public override string ToString() =>
-        $"{Prefix}{ProductCode}:{UserId.ToString(CultureInfo.InvariantCulture)}:{OrderId}";
+        $"{Prefix}{ProductCode}:{UserId.ToString(CultureInfo.InvariantCulture)}:{OrderId}" + (Revision is null ? "" : ":" + Revision);
 
     public static bool IsStars(string? payload) =>
         payload is not null && payload.StartsWith(Prefix, StringComparison.Ordinal);
@@ -141,7 +195,8 @@ internal readonly record struct StarsPayload(string ProductCode, long UserId, st
             return false;
 
         var parts = payload![Prefix.Length..].Split(':');
-        if (parts.Length != 3 ||
+        if (parts.Length is not (3 or 4) ||
+            parts.Length == 4 && parts[3].Length == 0 ||
             !StarsProduct.IsValidCode(parts[0]) ||
             !long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var userId) ||
             parts[2].Length != 32 ||
@@ -150,7 +205,7 @@ internal readonly record struct StarsPayload(string ProductCode, long UserId, st
             return false;
         }
 
-        result = new StarsPayload(parts[0], userId, parts[2]);
+        result = new StarsPayload(parts[0], userId, parts[2]) { Revision = parts.Length == 4 ? parts[3] : null };
         return true;
     }
 }

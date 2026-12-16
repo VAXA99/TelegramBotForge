@@ -43,6 +43,20 @@ public abstract class BotController
     protected ViewData ViewData => Context.Services.GetRequiredService<ViewData>();
 
     /// <summary>
+    /// Asks the user for one text: sends <paramref name="prompt"/> with a Cancel button and routes the next text
+    /// to the <c>[Answer]</c> method named <paramref name="answer"/>. A valid answer removes the prompt and the user's message.
+    /// </summary>
+    /// <param name="prompt">The question.</param>
+    /// <param name="answer">The method that receives the text, such as <c>nameof(SetName)</c>.</param>
+    /// <param name="values">Values for the answer, such as <c>new { id }</c>; their names are listed in <c>[Answer("id")]</c>.</param>
+    /// <param name="cancel">Whether the prompt gets a Cancel button.</param>
+    protected IBotResult Ask(Message prompt, string answer, object? values = null, bool cancel = true) =>
+        Controllers.AskRuntime.Start(Context, GetType(), prompt, answer, values, cancel);
+
+    /// <summary>Gets the translations and formatters (dates, sizes, plurals) in the update's language.</summary>
+    protected Localization.BotStrings Strings => Localization.BotStrings.For(Context);
+
+    /// <summary>
     /// Gets the conversation state of the user in this chat.
     /// </summary>
     /// <exception cref="InvalidOperationException">The update has no chat or user, so it has no state.</exception>

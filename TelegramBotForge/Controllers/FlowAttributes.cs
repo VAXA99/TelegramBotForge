@@ -10,6 +10,8 @@ public sealed class FlowAttribute(string id, Type steps) : Attribute
     public Type Steps { get; } = steps;
     /// <summary>The initial step when no full-flow progress is saved.</summary>
     public object? Start { get; set; }
+    /// <summary>Remembers the source card, sends separate step prompts and removes prompts on completion/cancellation. Opt-in.</summary>
+    public bool ManageMessages { get; set; }
 }
 
 /// <summary>Prepends a callback prefix to all callback routes of a controller; commands are unchanged.</summary>
@@ -32,6 +34,19 @@ public sealed class StepAttribute(object step) : Attribute
     public object? Next { get; set; }
     /// <summary>Completes the flow after successful input. Cannot be combined with Next.</summary>
     public bool Complete { get; set; }
+}
+
+[AttributeUsage(AttributeTargets.Method, Inherited = true)]
+public sealed class ChoiceAttribute : RouteAttribute
+{
+    /// <inheritdoc/>
+    public override int Priority => 1000;
+
+    /// <inheritdoc/>
+    public override string Key => "flow choice";
+
+    /// <inheritdoc/>
+    public override bool TryMatch(BotContext context, IDictionary<string, string> values) => false;
 }
 
 /// <summary>Runs before the built-in Next transition for the accompanying Step.</summary>

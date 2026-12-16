@@ -111,11 +111,8 @@ public sealed class CallbackRoutesGenerator : IIncrementalGenerator
             {
                 if (prefix is null) throw new ArgumentException("UpdateMapping prefix cannot be null.");
                 if (template is null) throw new ArgumentException("Callback template cannot be null.");
-                _ = new RouteSyntax(template);
-                template = prefix + template;
+                template = RouteSyntax.Combine(prefix, template);
                 syntax = new RouteSyntax(template);
-                if (Encoding.UTF8.GetByteCount(syntax.Literal) + syntax.Parameters.Count > RouteSyntax.MaxCallbackDataBytes)
-                    throw new ArgumentException("No parameter values can fit Telegram's 64-byte limit.");
             }
             catch (ArgumentException exception)
             {

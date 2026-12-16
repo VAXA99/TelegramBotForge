@@ -113,6 +113,7 @@ public sealed class LanguageController : BotController
 public sealed class PaymentLog
 {
     public List<string> Paid { get; } = [];
+    public List<StarsPayment> Payments { get; } = [];
 }
 
 public sealed class ShopController(PaymentLog log) : BotController
@@ -124,6 +125,7 @@ public sealed class ShopController(PaymentLog log) : BotController
     public IBotResult OnPaid(StarsPayment payment)
     {
         log.Paid.Add(payment.ChargeId);
+        log.Payments.Add(payment);
         return Reply("Premium is active");
     }
 }
@@ -160,7 +162,7 @@ internal static class TestBot
             },
             b =>
             {
-                b.AddStars(stars => stars.Product("premium", "Premium", "30 days of Premium", price: 50));
+                b.AddStars(stars => stars.Product("premium", "Premium", "30 days of Premium", price: 50).Product("pro", "Pro", "90 days of Pro", price: 100));
                 bot?.Invoke(b);
             },
             new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())

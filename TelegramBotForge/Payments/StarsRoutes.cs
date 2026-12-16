@@ -41,6 +41,43 @@ public sealed class PreCheckoutAttribute : RouteAttribute
 }
 
 /// <summary>
+/// Makes the method an action for an old invoice paid after the price or revision of its product changed,
+/// for one product or every product without a code. The order is declined anyway; the action can tell the user
+/// and send a new invoice, for example <c>Reply("The price changed").Then(Invoice(change.Product.Code))</c>.
+/// The change is bound to a <see cref="StarsPriceChange"/> parameter.
+/// </summary>
+/// <remarks>
+/// Without such an action the order is declined with <see cref="PaymentDeclinedView"/>, as before.
+/// Returning <c>DeclineCheckout("reason")</c> replaces the text Telegram shows in the payment form.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+public sealed class PriceChangedAttribute : RouteAttribute
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PriceChangedAttribute"/> class.
+    /// </summary>
+    /// <param name="productCode">The product, or <c>null</c> for every product without its own action.</param>
+    public PriceChangedAttribute(string? productCode = null)
+    {
+        if (productCode is not null && !StarsProduct.IsValidCode(productCode))
+            throw new ArgumentException($"\"{productCode}\" is not a valid Stars product code.", nameof(productCode));
+        ProductCode = productCode;
+    }
+
+    /// <summary>
+    /// Gets the product, or <c>null</c> for every product.
+    /// </summary>
+    public string? ProductCode { get; }
+
+    public override int Priority => ProductCode is null ? 100 : 110;
+
+    public override string Key => "price-changed " + (ProductCode ?? "*");
+
+    public override bool TryMatch(BotContext context, IDictionary<string, string> values) =>
+        context.StarsPriceChange is { } change && (ProductCode is null || change.Product.Code == ProductCode);
+}
+
+/// <summary>
 /// Makes the method an action for a completed payment of a product, or of every product without a code.
 /// The payment is bound to a <see cref="StarsPayment"/> parameter. Every payment reaches exactly one action, once:
 /// duplicates are skipped.

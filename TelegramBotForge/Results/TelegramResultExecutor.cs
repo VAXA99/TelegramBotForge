@@ -340,7 +340,7 @@ internal sealed partial class TelegramResultExecutor : IBotResultExecutor
             chatId: RequireChatId(context),
             title: product.Title,
             description: product.Description,
-            payload: StarsPayload.New(product.Code, buyer).ToString(),
+            payload: StarsPayload.New(product.Code, buyer, product.Revision).ToString(),
             currency: StarsPayload.Currency,
             prices: [new LabeledPrice(product.Title, product.Price)],
             providerToken: string.Empty,
@@ -359,6 +359,7 @@ internal sealed partial class TelegramResultExecutor : IBotResultExecutor
     // A check before payment has no chat; answers go to the buyer's private chat.
     private static long RequireChatId(BotContext context) =>
         context.ChatId
+        ?? context.CallbackQuery?.From?.Id
         ?? context.Update.PreCheckoutQuery?.From.Id
         ?? throw new InvalidOperationException("This update has no chat to answer in.");
 

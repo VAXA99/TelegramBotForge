@@ -240,7 +240,7 @@ public sealed class SystemMessageTests
             services.AddSingleton(probe);
             services.AddSingleton<Counter>();
             services.AddScoped<ScopedSystemLocalizer>();
-            services.AddTelegramBot(configuration).AddStars(stars => stars.Product("premium", "Premium", "Premium", 50))
+            services.AddTelegramBot(configuration).AddStars(stars => stars.Product("premium", "Premium", "Premium", 50).Product("pro", "Pro", "Pro", 100))
                 .SystemMessages<ScopedSystemLocalizer>(messages => messages.PaySupport(localizer => localizer.Get("support")));
             return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         }

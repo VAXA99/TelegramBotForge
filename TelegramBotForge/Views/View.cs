@@ -37,6 +37,9 @@ public abstract class View
         }
     }
 
+    /// <summary>Gets the translations and formatters (dates, sizes, plurals) in the update's language.</summary>
+    protected Localization.BotStrings Strings => Localization.BotStrings.For(Context);
+
     internal void Initialize(BotContextScope operation, ViewData viewData, ViewDefaults? defaults = null)
     {
         if (_operation is not null && !ReferenceEquals(_operation, operation))

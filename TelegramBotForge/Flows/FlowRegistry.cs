@@ -43,6 +43,8 @@ internal sealed class FlowRegistry
                 errors.Add($"{controller.Name}: flow step types must be unique enums.");
                 continue;
             }
+            if (ActionFactory.CompletionType(controller) is { } completion && typeof(IBotResult).IsAssignableFrom(completion))
+                errors.Add($"{controller.Name}: the completion type of FlowController<TData, TResult> cannot be an IBotResult.");
             var definition = new FlowDefinition(controller, attribute);
             if (!keys.Add(definition.Key))
                 errors.Add($"{controller.Name}: conflicting flow callback identifiers.");
@@ -190,6 +192,7 @@ internal sealed class FlowDefinition(Type controller, FlowAttribute attribute)
     internal Dictionary<string, ActionDescriptor> Edited { get; } = [];
     internal string StateKey => "tbf.flow." + Key;
     internal string ButtonsKey => StateKey + ".buttons";
+    internal string DataKey => StateKey + ".data";
 }
 
 internal sealed class FlowStep(object value)
@@ -229,11 +232,28 @@ internal sealed class FlowNavigationAttribute(string direction) : RouteAttribute
     public override bool TryMatch(BotContext context, IDictionary<string, string> values) => false;
 }
 
-internal sealed class FlowNavigationRoute(string flowId, string direction) : RouteAttribute
+internal class FlowNavigationRoute(string flowId, string direction) : RouteAttribute
 {
     internal const string Prefix = "tbf:f:";
+    internal string FlowId { get; } = flowId;
     public override int Priority => 1000;
-    public override string Key => $"flow {flowId} navigation {direction}";
+    internal string Direction { get; } = direction;
+    public override string Key => $"flow {FlowId} navigation {Direction}";
     public override bool TryMatch(BotContext context, IDictionary<string, string> values) =>
-        FlowRuntime.Matches(context, flowId, direction);
+        FlowRuntime.Matches(context, FlowId, Direction);
+}
+
+internal sealed class FlowChoiceRoute(string flowId, string step, string parameter, Type choices) : FlowNavigationRoute(flowId, "v")
+{
+    internal Type Choices { get; } = choices;
+    public override string Key => $"flow {FlowId} choice {step}";
+    public override IReadOnlyList<string> ParameterNames => [parameter];
+    public override bool TryMatch(BotContext context, IDictionary<string, string> values)
+    {
+        if (!FlowRuntime.MatchesChoice(context, FlowId, out var index)) return false;
+        var all = Enum.GetValues(Choices);
+        if (index >= all.Length) return false;
+        values[parameter] = all.GetValue(index)!.ToString()!;
+        return true;
+    }
 }

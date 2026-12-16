@@ -2,3 +2,22 @@
 TelegramBotForge.Generators.CallbackRoutesGenerator
 TelegramBotForge.Generators.CallbackRoutesGenerator.CallbackRoutesGenerator() -> void
 TelegramBotForge.Generators.CallbackRoutesGenerator.Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context) -> void
+TelegramBotForge.Generators.StringKeysGenerator
+TelegramBotForge.Generators.StringKeysGenerator.StringKeysGenerator() -> void
+TelegramBotForge.Generators.StringKeysGenerator.Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context) -> void
+TelegramBotForge.Generators.ViewMessageAnalyzer
+TelegramBotForge.Generators.ViewMessageAnalyzer.ViewMessageAnalyzer() -> void
+override TelegramBotForge.Generators.ViewMessageAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override TelegramBotForge.Generators.ViewMessageAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+TelegramBotForge.Generators.AskAnalyzer
+TelegramBotForge.Generators.AskAnalyzer.AskAnalyzer() -> void
+override TelegramBotForge.Generators.AskAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override TelegramBotForge.Generators.AskAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+TelegramBotForge.Generators.FlowAnalyzer
+TelegramBotForge.Generators.FlowAnalyzer.FlowAnalyzer() -> void
+override TelegramBotForge.Generators.FlowAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override TelegramBotForge.Generators.FlowAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+TelegramBotForge.Generators.ImplementationAnalyzer
+TelegramBotForge.Generators.ImplementationAnalyzer.ImplementationAnalyzer() -> void
+override TelegramBotForge.Generators.ImplementationAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override TelegramBotForge.Generators.ImplementationAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>

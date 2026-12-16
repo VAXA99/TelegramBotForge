@@ -24,6 +24,8 @@ internal sealed class ActionDescriptor
     private readonly BotConstraintAttribute[] _constraints;
     private readonly FilterSource[] _filters;
     private readonly ActionValidation _validation;
+    private readonly bool _clearState;
+    private readonly DeleteInputOn _deleteInput;
 
     public ActionDescriptor(
         Type controllerType,
@@ -40,8 +42,22 @@ internal sealed class ActionDescriptor
         Method = method;
         Step = method.GetCustomAttribute<StepAttribute>(true);
         IsFlowEvent = flowEvent;
+        var flowNavigation = routes.Any(route => route is FlowNavigationRoute);
+        _clearState = !method.IsDefined(typeof(KeepStateAttribute), true) &&
+            (method.IsDefined(typeof(ClearStateAttribute), true) ||
+             !flowEvent && Step is null && !flowNavigation && controllerType.IsDefined(typeof(ClearStateAttribute), true));
+        _deleteInput = (method.GetCustomAttribute<DeleteInputAttribute>(true)
+            ?? controllerType.GetCustomAttribute<DeleteInputAttribute>(true))?.On ?? DeleteInputOn.Never;
+        if (routes.Any(route => route is AnswerRoute) && method.GetCustomAttribute<DeleteInputAttribute>(true) is null)
+            _deleteInput = DeleteInputOn.Always;
+        if (method.GetCustomAttribute<OnValidationFailureAttribute>(true) is { DeleteInput: true })
+            _deleteInput |= DeleteInputOn.ValidationFailure;
         PrivateChat = method.GetCustomAttribute<RequirePrivateChatAttribute>(true)
             ?? controllerType.GetCustomAttribute<RequirePrivateChatAttribute>(true);
+        Confirm = method.GetCustomAttribute<ConfirmAttribute>(true);
+        Needs = Views.ViewDataLoading.For(controllerType, method);
+        Timeout = (method.GetCustomAttribute<TimeoutAttribute>(true) ?? controllerType.GetCustomAttribute<TimeoutAttribute>(true)) is { } timeout
+            ? TimeSpan.FromSeconds(timeout.Seconds) : null;
         Interaction = method.GetCustomAttribute<Interactions.RequireInteractionAttribute>(true)
             ?? controllerType.GetCustomAttribute<Interactions.RequireInteractionAttribute>(true);
         PreservesTemporaryInput = method.IsDefined(typeof(Input.PreserveTemporaryInputAttribute), true) ||
@@ -71,6 +87,9 @@ internal sealed class ActionDescriptor
     internal bool IsFlowEvent { get; }
     internal RequirePrivateChatAttribute? PrivateChat { get; }
     internal Interactions.RequireInteractionAttribute? Interaction { get; }
+    internal ConfirmAttribute? Confirm { get; }
+    internal Views.NeededData[] Needs { get; }
+    internal TimeSpan? Timeout { get; }
     internal bool ValidationMayAlert => _validation.MayAlert;
     private bool PreservesTemporaryInput { get; }
 
@@ -125,12 +144,41 @@ internal sealed class ActionDescriptor
         return (result, invoked);
     }
 
-    private Task<IBotResult?> InvokeCoreAsync(BotContext context, IReadOnlyDictionary<string, object?> values, Action? invoked)
+    private Task<IBotResult?> InvokeCoreAsync(BotContext context, IReadOnlyDictionary<string, object?> values, Action? invoked) =>
+        Timeout is { } timeout ? InvokeWithTimeoutAsync(context, values, invoked, timeout) : InvokeGuardedAsync(context, values, invoked);
+
+    private async Task<IBotResult?> InvokeWithTimeoutAsync(BotContext context, IReadOnlyDictionary<string, object?> values, Action? invoked, TimeSpan timeout)
+    {
+        var outer = context.CancellationToken;
+        var deadline = context.Deadline;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        limit.CancelAfter(timeout);
+        var own = (context.Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow() + timeout;
+        context.CancellationToken = limit.Token;
+        context.Deadline = deadline is { } existing && existing < own ? existing : own;
+        try
+        {
+            return await InvokeGuardedAsync(context, values, invoked);
+        }
+        catch (OperationCanceledException exception) when (limit.IsCancellationRequested && !outer.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{DisplayName} took longer than its [Timeout({timeout.TotalSeconds:0.###})].", exception);
+        }
+        finally
+        {
+            context.CancellationToken = outer;
+            context.Deadline = deadline;
+        }
+    }
+
+    private Task<IBotResult?> InvokeGuardedAsync(BotContext context, IReadOnlyDictionary<string, object?> values, Action? invoked)
     {
         if (PrivateChat is { } requirement && !PrivateChatRequirement.IsPrivate(context.Update))
             return PrivateChatRequirement.RejectAsync(context, requirement);
         if (Interaction is { } interaction && !Interactions.InteractionRuntime.Allows(context, interaction.Group))
             return Interactions.InteractionRuntime.RejectAsync(context);
+        if ((Confirm?.Question ?? context.ButtonQuestion) is { } question && context.CallbackQuery is not null && !context.Confirmed)
+            return Task.FromResult(Interactions.Confirmation.Ask(context, question));
 
         if (_filters.Length == 0)
             return InvokeActionAsync(context, values, invoked);
@@ -164,11 +212,12 @@ internal sealed class ActionDescriptor
         {
             var prepared = await _validation.PrepareAsync(context, ControllerType, _binders, values);
             if (!prepared.Valid)
-                return prepared.Failure;
+                return DeleteInputIfSelected(context, prepared.Failure, DeleteInputOn.ValidationFailure);
             arguments = prepared.Arguments;
         }
         if (Step is not null && context.Validation.Status == Validation.ValidationStatus.Invalid)
             return null;
+        await Views.ViewDataLoading.LoadAsync(context, Needs);
         var controller = (BotController)_controllerFactory(context.Services, null);
         controller.Context = context;
 
@@ -177,13 +226,27 @@ internal sealed class ActionDescriptor
             arguments ??= _binders.Select(binder => binder(context, values)).ToArray();
             var cleanup = context.CallbackQuery is not null && !PreservesTemporaryInput
                 ? context.Services.GetRequiredService<Input.TemporaryInput>().BeforeCallback() : null;
+            var abandonedPrompt = _clearState ? FlowRuntime.PromptBeforeClear(context) : null;
+            if (_clearState)
+                context.State?.Clear();
             invoked?.Invoke();
             var returned = Method.Invoke(controller, BindingFlags.DoNotWrapExceptions, null, arguments, null);
             var result = await _adaptResult(returned);
+            if (result is FlowCompletionValue completion)
+            {
+                context.Services.GetRequiredService<FlowRuntime>().SetCompletion(ControllerType, completion.Value);
+                result = null;
+            }
             result = Step is not null && !IsFlowEvent
                 ? await context.Services.GetRequiredService<FlowRuntime>().AfterInputAsync(ControllerType, Step, result)
                 : result;
-            return cleanup is null ? result : result is null ? cleanup : cleanup.Then(result);
+            result = cleanup is null ? result : result is null ? cleanup : cleanup.Then(result);
+            if (abandonedPrompt is not null)
+                result = new FlowPromptCleanupResult(result, abandonedPrompt);
+            if (context.Validation.Status != Validation.ValidationStatus.Invalid)
+                result = AskRuntime.Finish(context, result);
+            return DeleteInputIfSelected(context, result, context.Validation.Status == Validation.ValidationStatus.Invalid
+                ? DeleteInputOn.ValidationFailure : DeleteInputOn.Success);
         }
         finally
         {
@@ -193,6 +256,11 @@ internal sealed class ActionDescriptor
                 disposable.Dispose();
         }
     }
+
+    private IBotResult? DeleteInputIfSelected(BotContext context, IBotResult? result, DeleteInputOn outcome) =>
+        (_deleteInput & outcome) != 0 || outcome == DeleteInputOn.ValidationFailure && context.Message is not null &&
+        context.Services.GetService<Microsoft.Extensions.Options.IOptions<Configurations.TelegramBotConfiguration>>()?.Value.DeleteInvalidInput == true
+            ? new InputDeletedResult(result, InputDeletionTiming.AfterResponse, null, BestEffort: true) : result;
 
     /// <summary>
     /// Converts the matched {placeholder} values. A value that does not convert means the route does not match.

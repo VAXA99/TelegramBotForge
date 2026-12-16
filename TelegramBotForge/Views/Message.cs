@@ -69,6 +69,14 @@ public sealed class Message
     public Message Heading(Text content) => Append(new InlineContent(content, true));
     public Message Paragraph(Text content) => Append(new InlineContent(content, false));
 
+    /// <summary>A heading that starts with a custom emoji: <c>Heading(Emojis.Devices, "My devices")</c>.</summary>
+    public Message Heading(BotEmoji emoji, Text content) => Heading(WithEmoji(emoji, content));
+
+    /// <summary>A paragraph that starts with a custom emoji: <c>Paragraph(Emojis.Rename, "New name")</c>.</summary>
+    public Message Paragraph(BotEmoji emoji, Text content) => Paragraph(WithEmoji(emoji, content));
+
+    private static Text WithEmoji(BotEmoji emoji, Text content) => Text.Concat(Text.Emoji(emoji), " ", content);
+
     /// <summary>
     /// Appends each prepared validation error as a paragraph. NotRun and Valid return this message unchanged.
     /// The optional renderer composes escaped inline content; this method only describes content.

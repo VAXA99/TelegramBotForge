@@ -16,28 +16,40 @@ internal sealed record InputParameter(int Index, ParameterInfo Parameter, bool A
 
 internal sealed record ValidatorBinding(int Index, int Order, Type Validator, MethodInfo Method);
 
+internal sealed record BoundParameter(int Index, Type Type, Type Binder, MethodInfo Method, Type? Implementation);
+
+internal sealed record ValidatedParameter(int Index, ParameterInfo Parameter);
+
 internal sealed class ActionValidation
 {
     private readonly InputParameter[] _inputs;
     private readonly ValidatorBinding[] _validators;
     private readonly ValidationFeedback _feedback;
     private readonly FlowScreen? _screen;
+    private readonly BoundParameter[] _bound;
+    private readonly ValidatedParameter[] _validated;
 
-    private ActionValidation(InputParameter[] inputs, ValidatorBinding[] validators, ValidationFeedback feedback, FlowScreen? screen)
+    private ActionValidation(InputParameter[] inputs, ValidatorBinding[] validators, ValidationFeedback feedback, FlowScreen? screen,
+        BoundParameter[] bound, ValidatedParameter[] validated)
     {
         _inputs = inputs;
         _validators = validators;
         _feedback = feedback;
         _screen = screen;
+        _bound = bound;
+        _validated = validated;
     }
 
-    internal bool MayAlert => _feedback == ValidationFeedback.Alert && (_inputs.Length != 0 || _validators.Length != 0);
-    internal bool HasChecks => _inputs.Length != 0 || _validators.Length != 0;
+    internal bool MayAlert => _feedback == ValidationFeedback.Alert && HasChecks;
+    internal bool HasChecks => _inputs.Length != 0 || _validators.Length != 0 || _bound.Length != 0;
 
     internal static ActionValidation Create(Type controller, MethodInfo method, ParameterInfo[] parameters,
         IReadOnlySet<int> dataParameters, InputParameter[] inputs, bool flowEvent,
-        IServiceProviderIsService? services, List<string> errors)
+        IServiceProviderIsService? services, List<string> errors,
+        BoundParameter[]? bound = null, ValidatedParameter[]? validatedParameters = null)
     {
+        bound ??= [];
+        validatedParameters ??= [];
         var name = $"{controller.Name}.{method.Name}";
         var validators = new List<ValidatorBinding>();
         foreach (var attribute in method.GetCustomAttributes<ValidateWithAttribute>(true))
@@ -76,7 +88,9 @@ internal sealed class ActionValidation
                     screen = new FlowScreen(view, candidates[0]);
             }
         }
-        return new ActionValidation(inputs, validators.OrderBy(binding => binding.Order).ToArray(), feedback, screen);
+        if (validatedParameters.Length > 0 && validators.Count == 0)
+            errors.Add($"{name}: [FromValidated] parameter '{validatedParameters[0].Parameter.Name}' needs a [ValidateWith] validator that returns ValidationCheck.Success(value).");
+        return new ActionValidation(inputs, validators.OrderBy(binding => binding.Order).ToArray(), feedback, screen, bound, validatedParameters);
 
         void Add(ValidateWithAttribute attribute, int? explicitIndex)
         {
@@ -136,6 +150,26 @@ internal sealed class ActionValidation
                 errors.Add((error!, Array.Empty<object?>()));
             }
         }
+        foreach (var bound in _bound)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            var binder = context.Services.GetService(bound.Binder)
+                ?? (bound.Implementation is { } implementation ? ActivatorUtilities.CreateInstance(context.Services, implementation) : null)
+                ?? throw new InvalidOperationException($"No IParameterBinder<{bound.Type.Name}> is registered.");
+            var pending = (ValueTask<ValidationCheck>)bound.Method.Invoke(binder, BindingFlags.DoNotWrapExceptions,
+                null, [context, values, context.CancellationToken], null)!;
+            var check = await pending ?? throw new InvalidOperationException($"Parameter binder {binder.GetType().Name} returned null.");
+            if (!check.IsSuccess)
+            {
+                failed.Add(bound.Index);
+                errors.AddRange(check.Errors.Select(error => (error.Code, error.Arguments)));
+                continue;
+            }
+            if (!check.HasValue || check.Value is not null && !bound.Type.IsInstanceOfType(check.Value))
+                throw new InvalidOperationException($"Parameter binder {binder.GetType().Name} must return ValidationCheck.Success(value) with a {bound.Type.Name}.");
+            arguments[bound.Index] = check.Value;
+        }
+        var found = new List<object?>();
         foreach (var validator in _validators)
         {
             if (failed.Contains(validator.Index)) continue;
@@ -145,9 +179,20 @@ internal sealed class ActionValidation
                 null, [arguments[validator.Index], context, context.CancellationToken], null)!;
             var check = await pending ?? throw new InvalidOperationException($"Validator {validator.Validator.Name} returned null.");
             errors.AddRange(check.Errors.Select(error => (error.Code, error.Arguments)));
+            if (check.IsSuccess && check.HasValue) found.Add(check.Value);
         }
         context.CancellationToken.ThrowIfCancellationRequested();
-        if (_inputs.Length == 0 && _validators.Length == 0) return (arguments, null, true);
+        if (errors.Count == 0)
+        {
+            foreach (var parameter in _validated)
+            {
+                var type = parameter.Parameter.ParameterType;
+                var match = found.LastOrDefault(value => value is not null && type.IsInstanceOfType(value));
+                arguments[parameter.Index] = match ?? throw new InvalidOperationException(
+                    $"[FromValidated] parameter '{parameter.Parameter.Name}' ({type.Name}): no validator returned ValidationCheck.Success(value) with a {type.Name}.");
+            }
+        }
+        if (!HasChecks) return (arguments, null, true);
         context.SetValidationResult(errors);
         if (errors.Count == 0) return (arguments, null, true);
         if (_screen is not null)

@@ -264,6 +264,37 @@ public sealed class TelegramBotBuilder
         Services.Replace(ServiceDescriptor.Singleton(options));
         Services.TryAddScoped<Localization.IBotCultureResolver, Localization.TelegramLanguageCultureResolver>();
         Services.TryAddSingleton<Localization.LocalizationMiddleware>();
+        Services.TryAddScoped<Localization.BotStrings>();
+        return this;
+    }
+
+    /// <summary>Turns off the startup warning about custom emoji ids declared twice as <c>BotEmoji</c>. Prefer [DuplicateEmoji] on the intended duplicates.</summary>
+    public TelegramBotBuilder AllowDuplicateEmoji()
+    {
+        WarnDuplicateEmoji = false;
+        return this;
+    }
+
+    internal bool WarnDuplicateEmoji { get; private set; } = true;
+
+    internal Type? UserMiddleware { get; set; }
+
+    /// <summary>Registers a scoped loader for every IViewDataLoader&lt;T&gt; it implements, for actions marked with [Needs&lt;T&gt;].</summary>
+    public TelegramBotBuilder AddViewDataLoader<TLoader>() where TLoader : class =>
+        AddImplementations(typeof(TLoader), typeof(Views.IViewDataLoader<>));
+
+    /// <summary>Registers a scoped binder for every IParameterBinder&lt;T&gt; it implements: actions can then take T as a parameter.</summary>
+    public TelegramBotBuilder AddParameterBinder<TBinder>() where TBinder : class =>
+        AddImplementations(typeof(TBinder), typeof(Routing.IParameterBinder<>));
+
+    private TelegramBotBuilder AddImplementations(Type implementation, Type contract)
+    {
+        var interfaces = implementation.GetInterfaces()
+            .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == contract).ToArray();
+        if (interfaces.Length == 0 || implementation.IsAbstract)
+            throw new ArgumentException($"{implementation.Name} must be a concrete class that implements {contract.Name.Split('`')[0]}<T>.");
+        foreach (var type in interfaces)
+            Services.TryAddEnumerable(ServiceDescriptor.Scoped(type, implementation));
         return this;
     }
 
@@ -343,7 +374,17 @@ public sealed class TelegramBotBuilder
     internal IReadOnlyList<Type> GetMiddlewareTypes()
     {
         var builtIn = _builtInMiddleware.ToList();
-        if (Localization is not null)
+        if (UserMiddleware is not null)
+        {
+            // The user is found after errors are handled and before the language, which may come from the user.
+            var errors = builtIn.FindIndex(type => typeof(ErrorMiddleware).IsAssignableFrom(type));
+            var position = errors < 0 ? 1 : errors + 1;
+            builtIn.Insert(position, UserMiddleware);
+            if (Localization is not null)
+                builtIn.Insert(++position, typeof(Localization.LocalizationMiddleware));
+            builtIn.Insert(position + 1, typeof(Users.NewUserMiddleware));
+        }
+        else if (Localization is not null)
         {
             // Right after logging: errors, the rate limit message and your middleware already speak the user's language.
             var logging = builtIn.IndexOf(typeof(UpdateLoggingMiddleware));
@@ -385,6 +426,23 @@ public sealed class TelegramBotBuilder
 
         if (conflicts.Count > 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, conflicts));
+
+        if (WarnDuplicateEmoji)
+        {
+            var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger("TelegramBotForge.Emoji");
+            foreach (var duplicate in Views.EmojiRegistry.Duplicates(_assemblies))
+                logger.LogWarning("{Duplicate}", duplicate);
+        }
+
+        if (provider.GetService<IServiceProviderIsService>() is { } services)
+        {
+            var missing = registry.Actions
+                .SelectMany(action => action.Needs.Where(need => need.Implementation is null && !services.IsService(Views.ViewDataLoading.LoaderOf(need.Type)))
+                    .Select(need => $"{action.DisplayName} has [Needs<{need.Type.Name}>], but there is no single IViewDataLoader<{need.Type.Name}>. Write one, or register it with AddViewDataLoader<TLoader>()."))
+                .ToList();
+            if (missing.Count > 0)
+                throw new InvalidOperationException(string.Join(Environment.NewLine, missing));
+        }
 
         foreach (var check in StartupChecks)
             check(provider, registry);

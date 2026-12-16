@@ -3,6 +3,7 @@ using Telegram.Bot.Requests;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Payments;
 using Telegram.Bot.Types.ReplyMarkups;
+using TelegramBotForge.Routing;
 using TelegramBotForge.State;
 
 namespace TelegramBotForge.Testing;
@@ -41,6 +42,22 @@ public sealed class TestChat
     /// Gets the newest message of the bot in this chat, or <c>null</c>.
     /// </summary>
     public Message? LastMessage => Messages.LastOrDefault();
+
+    /// <summary>
+    /// Gets the inline buttons of the newest bot message, rows flattened, or none.
+    /// </summary>
+    public IReadOnlyList<InlineKeyboardButton> Buttons =>
+        (LastMessage?.ReplyMarkup as InlineKeyboardMarkup)?.InlineKeyboard.SelectMany(row => row).ToList() ?? [];
+
+    /// <summary>
+    /// Gets the labels of <see cref="Buttons"/>.
+    /// </summary>
+    public IReadOnlyList<string> Labels => Buttons.Select(button => button.Text).ToList();
+
+    /// <summary>
+    /// Gets the callback data of <see cref="Buttons"/> that have it.
+    /// </summary>
+    public IReadOnlyList<string> Callbacks => Buttons.Select(button => button.CallbackData).OfType<string>().ToList();
 
     /// <summary>
     /// Sends a text message, or a command such as <c>/start ref_42</c>.
@@ -198,6 +215,45 @@ public sealed class TestChat
         var labels = Messages.SelectMany(message => (message.ReplyMarkup as InlineKeyboardMarkup)?.InlineKeyboard.SelectMany(row => row) ?? [])
             .Select(button => $"\"{button.Text}\"");
         throw new InvalidOperationException($"No message of the bot has a \"{label}\" button. Buttons: {string.Join(", ", labels)}.");
+    }
+
+    /// <summary>
+    /// Presses the button with this label on the newest bot message that has it. Same as <see cref="PressButton"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No message of the bot in this chat has such a button.</exception>
+    public Task<UpdateResult> Press(string label, CancellationToken ct = default) => PressButton(label, ct);
+
+    /// <summary>
+    /// Presses the button that leads to this route, such as <c>SubscriptionRoutes.Pay(1)</c>, on the newest bot message that has it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No message of the bot in this chat has a button with this route.</exception>
+    public Task<UpdateResult> Press(CallbackLink route, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        foreach (var message in Messages.Reverse())
+        {
+            // A button made with Confirm or bound to an interaction carries the route after the library's own prefix.
+            var found = (message.ReplyMarkup as InlineKeyboardMarkup)?.InlineKeyboard
+                .SelectMany(row => row)
+                .Select(button => button.CallbackData)
+                .FirstOrDefault(data => data == route.Data ||
+                    data?.StartsWith("tbf:", StringComparison.Ordinal) == true && data.EndsWith(":" + route.Data, StringComparison.Ordinal));
+            if (found is not null)
+                return SendCallback(found, message, ct);
+        }
+
+        var callbacks = Messages.SelectMany(message => (message.ReplyMarkup as InlineKeyboardMarkup)?.InlineKeyboard.SelectMany(row => row) ?? [])
+            .Select(button => button.CallbackData).OfType<string>().Select(data => $"\"{data}\"");
+        throw new InvalidOperationException($"No message of the bot has a button with \"{route.Data}\". Callbacks: {string.Join(", ", callbacks)}.");
+    }
+
+    /// <summary>
+    /// Sends this route as button data even when no message shows such a button, for example an outdated or foreign button.
+    /// </summary>
+    public Task<UpdateResult> SendCallback(CallbackLink route, Message? message = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return SendCallback(route.Data, message, ct);
     }
 
     /// <summary>

@@ -92,7 +92,62 @@ public sealed class BotTestHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(botAssembly);
 
         const string section = TelegramBotConfiguration.SectionName;
-        var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        var settings = TestSettings();
+        foreach (var (key, value) in configuration ?? new Dictionary<string, string?>())
+            settings[key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase) ? key : $"{section}:{key}"] = value;
+
+        var (services, config) = NewServices(settings);
+        var builder = services.AddTelegramBot(config).AddControllersFromAssembly(botAssembly);
+        configureBot?.Invoke(builder);
+        configureServices?.Invoke(services);
+
+        return Build(services, builder);
+    }
+
+    /// <summary>
+    /// Creates a host from the same registration method your <c>Program.cs</c> calls, so tests run the bot exactly as
+    /// it is configured in production. <paramref name="configure"/> must call <c>AddTelegramBot</c> itself.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // Program.cs
+    /// builder.Services.AddVpnBot(builder.Configuration);
+    ///
+    /// // test
+    /// await using var bot = BotTestHost.CreateFrom(
+    ///     (services, configuration) => services.AddVpnBot(configuration),
+    ///     services => services.Replace&lt;IVpnServiceClient&gt;(fake));
+    /// </code>
+    /// </example>
+    /// <param name="configure">Your bot's registration: services, <c>AddTelegramBot</c> and its builder calls.</param>
+    /// <param name="replaceServices">Runs after <paramref name="configure"/> to replace external dependencies with fakes.</param>
+    /// <param name="configuration">Configuration values by their full keys, such as <c>["VpnService:BaseAddress"]</c>.
+    /// The bot token, <c>Stars:PaySupportMessage</c>, rate limit and logs of the <c>TelegramBotConfiguration</c> section are set for you.</param>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> did not call <c>AddTelegramBot</c>.</exception>
+    public static BotTestHost CreateFrom(
+        Action<IServiceCollection, IConfiguration> configure,
+        Action<IServiceCollection>? replaceServices = null,
+        IDictionary<string, string?>? configuration = null)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var settings = TestSettings();
+        foreach (var (key, value) in configuration ?? new Dictionary<string, string?>())
+            settings[key] = value;
+
+        var (services, config) = NewServices(settings);
+        configure(services, config);
+        var builder = services.LastOrDefault(service => service.ServiceType == typeof(TelegramBotBuilder))?.ImplementationInstance as TelegramBotBuilder
+                      ?? throw new InvalidOperationException("The registration did not call AddTelegramBot.");
+        replaceServices?.Invoke(services);
+
+        return Build(services, builder);
+    }
+
+    private static Dictionary<string, string?> TestSettings()
+    {
+        const string section = TelegramBotConfiguration.SectionName;
+        return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
             [$"{section}:Token"] = "7000000001:TEST-TOKEN",
             [$"{section}:RateLimit:Enabled"] = "false",
@@ -101,20 +156,20 @@ public sealed class BotTestHost : IAsyncDisposable
             // Required at startup by bots that sell with Stars; a test rarely cares about its text.
             [$"{section}:Stars:PaySupportMessage"] = "Payment support (test)"
         };
-        foreach (var (key, value) in configuration ?? new Dictionary<string, string?>())
-            settings[key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase) ? key : $"{section}:{key}"] = value;
+    }
 
+    private static (ServiceCollection Services, IConfiguration Configuration) NewServices(Dictionary<string, string?> settings)
+    {
         var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(config);
         services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
+        return (services, config);
+    }
 
-        var builder = services.AddTelegramBot(config).AddControllersFromAssembly(botAssembly);
-        configureBot?.Invoke(builder);
-        configureServices?.Invoke(services);
-
-        services.Replace(ServiceDescriptor.Singleton<ITelegramBotClient>(new FakeTelegramBotClient()));
-
+    private static BotTestHost Build(ServiceCollection services, TelegramBotBuilder builder)
+    {
+        ServiceCollectionDescriptorExtensions.Replace(services, ServiceDescriptor.Singleton<ITelegramBotClient>(new FakeTelegramBotClient()));
         return new BotTestHost(services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true }), builder);
     }
 

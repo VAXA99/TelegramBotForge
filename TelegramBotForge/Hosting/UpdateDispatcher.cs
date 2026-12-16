@@ -68,6 +68,12 @@ internal sealed class UpdateDispatcher
         context.CallbackAnswered = callbackAnswered;
         context.BotUsername = _identity?.Username;
         context.AlbumMessages = album;
+        if (update.PreCheckoutQuery is not null)
+        {
+            var stars = context.Services.GetService<Microsoft.Extensions.Options.IOptions<Configurations.TelegramBotConfiguration>>()?.Value.Stars;
+            context.Deadline = (context.Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow() +
+                               TimeSpan.FromSeconds(stars?.PreCheckoutTimeoutSeconds ?? 9);
+        }
         using var logScope = _logger.BeginScope(new UpdateLogScope(context.ChatId ?? 0, context.UserId ?? 0));
 
         IBotResult? result = null;

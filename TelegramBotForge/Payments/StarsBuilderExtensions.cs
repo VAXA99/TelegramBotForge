@@ -114,6 +114,7 @@ public static class StarsBuilderExtensions
             {
                 PaidAttribute p => p.ProductCode,
                 PreCheckoutAttribute c => c.ProductCode,
+                PriceChangedAttribute c => c.ProductCode,
                 _ => null
             })));
 

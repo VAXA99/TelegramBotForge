@@ -31,7 +31,8 @@ internal static class ParameterBinding
                type == typeof(Chat) || type == typeof(BotMedia) || type == typeof(Location) || type == typeof(Venue) ||
                type == typeof(Contact) || type == typeof(UsersShared) || type == typeof(ChatMemberUpdated) ||
                type == typeof(InlineQuery) || type == typeof(IReadOnlyList<BotMedia>) || type == typeof(IEnumerable<BotMedia>) ||
-               type == typeof(BotMedia[]) || type == typeof(IReadOnlyList<Message>) || type == typeof(StarsOrder) || type == typeof(StarsPayment);
+               type == typeof(BotMedia[]) || type == typeof(IReadOnlyList<Message>) || type == typeof(StarsOrder) || type == typeof(StarsPayment) ||
+               type == typeof(StarsPriceChange);
     }
 
     public static bool TryCreate(
@@ -84,6 +85,7 @@ internal static class ParameterBinding
             _ when type == typeof(IReadOnlyList<Message>) => (context, _) => context.AlbumMessages,
             _ when type == typeof(StarsOrder) => (context, _) => context.StarsOrder,
             _ when type == typeof(StarsPayment) => (context, _) => context.StarsPayment,
+            _ when type == typeof(StarsPriceChange) => (context, _) => context.StarsPriceChange,
             _ when type == typeof(string) && name.Equals("text", StringComparison.OrdinalIgnoreCase) => (context, _) => context.Text ?? context.EditedMessage?.Text,
             _ when type == typeof(string) && name.Equals("query", StringComparison.OrdinalIgnoreCase) => (context, _) => context.InlineQuery?.Query,
             _ when type == typeof(string) && name.Equals("args", StringComparison.OrdinalIgnoreCase) => (context, _) => context.CommandArgs,
@@ -106,7 +108,7 @@ internal static class ParameterBinding
         error = $"parameter '{name}' ({type.Name}) has no source. If it is a service, register it, or put it in the controller's constructor. " +
                 "Otherwise an action can take {placeholders} of its route, 'string text', 'string args' / 'string[] args' (after a command), " +
                 "'string query' (inline queries), BotMedia, IReadOnlyList<BotMedia> (albums), Location, Venue, Contact, UsersShared, ChatMemberUpdated, InlineQuery, " +
-                "StarsOrder, StarsPayment, CultureInfo, BotContext, CancellationToken, Update, Message, CallbackQuery, User or Chat.";
+                "StarsOrder, StarsPayment, StarsPriceChange, CultureInfo, BotContext, CancellationToken, Update, Message, CallbackQuery, User or Chat.";
         return false;
     }
 }
@@ -198,5 +200,30 @@ internal static class ResultAdapter
 
         error = $"returns {type.Name}. An action returns IBotResult, Task<IBotResult>, Task or void.";
         return null;
+    }
+
+    internal static bool Returns(MethodInfo method, Type value)
+    {
+        var type = method.ReturnType;
+        return type == value || type.IsGenericType &&
+            (type.GetGenericTypeDefinition() == typeof(Task<>) || type.GetGenericTypeDefinition() == typeof(ValueTask<>)) &&
+            type.GenericTypeArguments[0] == value;
+    }
+
+    // A completing Step of FlowController<TData, TResult> returns the value for Completed(TResult, ...).
+    internal static Func<object?, Task<IBotResult?>> Completion(MethodInfo method)
+    {
+        var type = method.ReturnType;
+        if (!type.IsGenericType)
+            return returned => Task.FromResult<IBotResult?>(new Flows.FlowCompletionValue(returned));
+        var isTask = type.GetGenericTypeDefinition() == typeof(Task<>);
+        var asTask = isTask ? null : type.GetMethod(nameof(ValueTask<object>.AsTask))!;
+        var resultProperty = (isTask ? type : typeof(Task<>).MakeGenericType(type.GenericTypeArguments[0])).GetProperty(nameof(Task<object>.Result))!;
+        return async returned =>
+        {
+            var task = isTask ? (Task)returned! : (Task)asTask!.Invoke(returned, null)!;
+            await task;
+            return new Flows.FlowCompletionValue(resultProperty.GetValue(task));
+        };
     }
 }

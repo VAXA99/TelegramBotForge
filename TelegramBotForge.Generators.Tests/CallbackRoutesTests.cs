@@ -14,6 +14,70 @@ namespace TelegramBotForge.Generators.Tests;
 
 public sealed class CallbackRoutesTests
 {
+    [Fact]
+    public void Duplicate_checks_use_effective_root_route_and_prefixes_are_literal()
+    {
+        var generated = Generate("""
+            [UpdateMapping("profile")]
+            public sealed class RootController : BotController { [Callback("")] public void Open() { } }
+            public sealed class OtherController : BotController { [Callback("profile")] public void Open() { } }
+            [UpdateMapping("device")]
+            public sealed class LiteralController : BotController { [Callback("edit")] public void Open() { } }
+            """);
+        var assembly = Compile(generated);
+        Assert.Equal("deviceedit", Call(assembly, "LiteralRoutes", "Open").Data);
+        var exception = Assert.Throws<InvalidOperationException>(() => ActionRegistry.Build([assembly]));
+        Assert.Contains("callback profile", exception.Message);
+    }
+
+    [Fact]
+    public void Root_callback_generates_a_link_and_matches_the_effective_runtime_route()
+    {
+        var generated = Generate("""
+            [UpdateMapping("profile")]
+            public sealed class ProfileController : BotController
+            {
+                [Callback("")] public void Open() { }
+            }
+            """);
+        var assembly = Compile(generated);
+        var link = Call(assembly, "ProfileRoutes", "Open");
+        Assert.Equal("profile", link.Data);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var context = new BotContext(new Update { CallbackQuery = new CallbackQuery { Data = link.Data } }, null!, services, default);
+        Assert.True(Assert.Single(ActionRegistry.Build([assembly]).Actions).TryMatch(context, out _));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("", null)]
+    [InlineData(null, "")]
+    [InlineData("                                                                 ", "")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklm", "")]
+    public void Invalid_root_routes_are_rejected_by_generator_and_runtime(string? prefix, string? template)
+    {
+        var prefixLiteral = prefix is null ? "null!" : Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(prefix, true);
+        var templateLiteral = template is null ? "null!" : Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(template, true);
+        var generated = Generate($$"""
+            [UpdateMapping({{prefixLiteral}})]
+            public sealed class ProfileController : BotController
+            {
+                [Callback({{templateLiteral}})] public void Open() { }
+            }
+            """);
+        Assert.Contains(generated.Diagnostics, diagnostic => diagnostic.Id == "TBF007");
+        var ungenerated = CSharpCompilation.Create("RootInvalid" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(Imports + "\n" + $$"""
+            [UpdateMapping({{prefixLiteral}})]
+            public sealed class ProfileController : BotController { [Callback({{templateLiteral}})] public void Open() { } }
+            """)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        Assert.True(ungenerated.Emit(stream).Success);
+        stream.Position = 0;
+        var assembly = AssemblyLoadContext.Default.LoadFromStream(stream);
+        Assert.Throws<InvalidOperationException>(() => ActionRegistry.Build([assembly]));
+    }
+
     private const string Imports = """
         #nullable enable
         using System;

@@ -12,7 +12,18 @@ public interface IBotValidationMessageFormatter
     string Format(string code, IReadOnlyList<object?> arguments, CultureInfo culture);
 }
 
-internal sealed class CodeValidationMessageFormatter : IBotValidationMessageFormatter
+internal sealed class CodeValidationMessageFormatter(IServiceProvider services) : IBotValidationMessageFormatter
 {
-    public string Format(string code, IReadOnlyList<object?> arguments, CultureInfo culture) => code;
+    public string Format(string code, IReadOnlyList<object?> arguments, CultureInfo culture)
+    {
+        if (services.GetService(typeof(Localization.BotLocalizationOptions)) is not Localization.BotLocalizationOptions
+            {
+                ValidationMessageKey: { } template, Translate: { } translate
+            })
+            return code;
+        var key = template.Replace("{code}", code, StringComparison.Ordinal).Replace("{0}", code, StringComparison.Ordinal);
+        var text = translate(key, culture);
+        if (text is null) return code;
+        return arguments.Count == 0 ? text : string.Format(culture, text, arguments.ToArray());
+    }
 }

@@ -110,6 +110,9 @@ public sealed class CommandAttribute : RouteAttribute
 
     private string? _description;
 
+    /// <summary>Menu order, ascending. Ties retain controller full-name, method declaration and alias order. Does not affect routing.</summary>
+    public int Order { get; set; }
+
     public override int Priority => 100;
 
     public override string Key => "command /" + Name.ToLowerInvariant();
@@ -131,7 +134,7 @@ public sealed class CommandAttribute : RouteAttribute
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 public sealed class CallbackAttribute : RouteAttribute
 {
-    private readonly RouteTemplate _template;
+    private readonly RouteTemplate? _template;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CallbackAttribute"/> class.
@@ -139,25 +142,27 @@ public sealed class CallbackAttribute : RouteAttribute
     /// <param name="template">The template of the button data, for example <c>buy:{productId:int}</c>.</param>
     public CallbackAttribute(string template)
     {
-        _template = new RouteTemplate(template);
+        ArgumentNullException.ThrowIfNull(template);
+        Template = template;
+        _template = template.Length == 0 ? null : new RouteTemplate(template);
     }
 
     /// <summary>
     /// Gets the template of the button data.
     /// </summary>
-    public string Template => _template.Template;
+    public string Template { get; }
 
     public override int Priority => 100;
 
-    public override string Key => "callback " + _template.Template;
+    public override string Key => "callback " + Template;
 
-    public override IReadOnlyList<string> ParameterNames => _template.ParameterNames;
+    public override IReadOnlyList<string> ParameterNames => _template?.ParameterNames ?? [];
 
     public override bool TryMatch(BotContext context, IDictionary<string, string> values) =>
-        context.CallbackData is { } data && _template.TryMatch(data, values);
+        context.CallbackData is { } data && _template?.TryMatch(data, values) == true;
 
     internal bool MatchesData(string? data) => data is not null &&
-        _template.TryMatch(data, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        _template?.TryMatch(data, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)) == true;
 }
 
 /// <summary>

@@ -1,1 +1,26 @@
 #nullable enable
+TelegramBotForge.Testing.CallbackAlert
+TelegramBotForge.Testing.CallbackAlert.CallbackAlert(string! Text, bool ShowAlert) -> void
+TelegramBotForge.Testing.CallbackAlert.ShowAlert.get -> bool
+TelegramBotForge.Testing.CallbackAlert.ShowAlert.init -> void
+TelegramBotForge.Testing.CallbackAlert.Text.get -> string!
+TelegramBotForge.Testing.CallbackAlert.Text.init -> void
+TelegramBotForge.Testing.TestChat.Buttons.get -> System.Collections.Generic.IReadOnlyList<Telegram.Bot.Types.ReplyMarkups.InlineKeyboardButton!>!
+TelegramBotForge.Testing.TestChat.Callbacks.get -> System.Collections.Generic.IReadOnlyList<string!>!
+TelegramBotForge.Testing.TestChat.Labels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+TelegramBotForge.Testing.TestChat.Press(string! label, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Testing.UpdateResult!>!
+TelegramBotForge.Testing.TestChat.Press(TelegramBotForge.Routing.CallbackLink! route, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Testing.UpdateResult!>!
+TelegramBotForge.Testing.TestChat.SendCallback(TelegramBotForge.Routing.CallbackLink! route, Telegram.Bot.Types.Message? message = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Testing.UpdateResult!>!
+TelegramBotForge.Testing.TestScreen
+TelegramBotForge.Testing.TestScreen.Buttons.get -> System.Collections.Generic.IReadOnlyList<Telegram.Bot.Types.ReplyMarkups.InlineKeyboardButton!>!
+TelegramBotForge.Testing.TestScreen.Callbacks.get -> System.Collections.Generic.IReadOnlyList<string!>!
+TelegramBotForge.Testing.TestScreen.Edited.get -> bool
+TelegramBotForge.Testing.TestScreen.Labels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+TelegramBotForge.Testing.TestScreen.Text.get -> string?
+TelegramBotForge.Testing.UpdateResult.Alert.get -> TelegramBotForge.Testing.CallbackAlert?
+TelegramBotForge.Testing.UpdateResult.Invoice.get -> Telegram.Bot.Requests.SendInvoiceRequest?
+TelegramBotForge.Testing.UpdateResult.LastScreen.get -> TelegramBotForge.Testing.TestScreen?
+override TelegramBotForge.Testing.TestScreen.ToString() -> string!
+static TelegramBotForge.Testing.BotTestHost.CreateFrom(System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!, Microsoft.Extensions.Configuration.IConfiguration!>! configure, System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>? replaceServices = null, System.Collections.Generic.IDictionary<string!, string?>? configuration = null) -> TelegramBotForge.Testing.BotTestHost!
+TelegramBotForge.Testing.TestServiceCollectionExtensions
+static TelegramBotForge.Testing.TestServiceCollectionExtensions.Replace<TService>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, TService! instance) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

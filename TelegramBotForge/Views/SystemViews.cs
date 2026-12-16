@@ -34,7 +34,9 @@ public abstract class SystemView : View
         typeof(ErrorView),
         typeof(RateLimitView),
         typeof(PaySupportView),
-        typeof(PaymentDeclinedView)
+        typeof(PaymentDeclinedView),
+        typeof(FlowExpiredView),
+        typeof(ConfirmView)
     ];
 
     /// <summary>
@@ -115,8 +117,19 @@ public class UnknownCommandView : SystemView
 /// </summary>
 public class ErrorView : SystemView
 {
+    private string? _text;
+
+    /// <summary>Gets the error code chosen by <c>UseErrors</c>, or <c>null</c> without it.</summary>
+    protected string? ErrorCode { get; private set; }
+
+    internal void Show(string code, string? text)
+    {
+        ErrorCode = code;
+        _text = text;
+    }
+
     /// <inheritdoc/>
-    public override Message Content() => AddText(Message(), ResolveText(Configuration.FallbackErrorMessage));
+    public override Message Content() => AddText(Message(), _text ?? ResolveText(Configuration.FallbackErrorMessage));
 }
 
 /// <summary>
@@ -148,4 +161,34 @@ public class PaymentDeclinedView : SystemView
 {
     /// <inheritdoc/>
     public override Message Content() => AddText(Message(), ResolveText(Configuration.Stars?.DeclineMessage, required: true));
+}
+
+public class FlowExpiredView : SystemView
+{
+    /// <inheritdoc/>
+    public override Message Content() => AddText(Message(), ResolveText(Configuration.FlowExpiredMessage));
+}
+
+public class ConfirmView : SystemView
+{
+    private string _question = "";
+    private string _token = "";
+
+    internal void Prepare(string question, string token) { _question = question; _token = token; }
+
+    /// <summary>Gets the question of the action, translated when localization is on.</summary>
+    protected string Question => Context.Services.GetService(typeof(Localization.BotLocalizationOptions)) is Localization.BotLocalizationOptions options
+        ? options.Translate?.Invoke(_question, Context.Culture ?? System.Globalization.CultureInfo.CurrentUICulture) ?? _question
+        : _question;
+
+    /// <summary>A button that runs the action.</summary>
+    protected BotButton Yes(string text) => Buttons.Callback(text, Interactions.Confirmation.Prefix + _token + ":y");
+
+    /// <summary>A button that drops the question and removes this message.</summary>
+    protected BotButton Cancel(string text) => Buttons.Callback(text, Interactions.Confirmation.Prefix + _token + ":n");
+
+    /// <inheritdoc/>
+    public override Message Content() => Message()
+        .Paragraph(Question)
+        .Row(Yes(Configuration.ConfirmYesText), Cancel(Configuration.ConfirmCancelText));
 }

@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
 namespace TelegramBotForge.Results;
 
 /// <summary>When processed incoming messages are deleted relative to the complete wrapped result.</summary>
@@ -9,13 +12,21 @@ public enum InputDeletionTiming
     BeforeResponse
 }
 
-internal sealed record InputDeletedResult(IBotResult? Inner, InputDeletionTiming When, IReadOnlyList<int>? MessageIds) : IResultWrapper
+internal sealed record InputDeletedResult(IBotResult? Inner, InputDeletionTiming When, IReadOnlyList<int>? MessageIds, bool BestEffort = false) : IResultWrapper
 {
     public IBotResult WithInner(IBotResult? inner) => this with { Inner = inner };
     public Task ExecuteAsync(ResultExecution execution, CancellationToken ct) =>
         ExecuteAsync(execution.Context, () => execution.RunAsync(Inner, ct), ct);
 
     internal async Task ExecuteAsync(BotContext context, Func<Task> respond, CancellationToken ct)
+    {
+        var previous = context.BestEffortInputDeletion;
+        context.BestEffortInputDeletion |= BestEffort;
+        try { await ExecuteCoreAsync(context, respond, ct); }
+        finally { context.BestEffortInputDeletion = previous; }
+    }
+
+    private async Task ExecuteCoreAsync(BotContext context, Func<Task> respond, CancellationToken ct)
     {
         var (chatId, selected) = SelectInput(context);
         var firstDelivery = context.DeliveredMessages.Count;
@@ -38,7 +49,14 @@ internal sealed record InputDeletedResult(IBotResult? Inner, InputDeletionTiming
             foreach (var messageId in selected)
             {
                 ct.ThrowIfCancellationRequested();
-                await MessageDeletionScheduler.DeleteAsync(context.Bot, chatId, messageId, ct);
+                if (!context.DeletedInput.Add((chatId, messageId))) continue;
+                try { await MessageDeletionScheduler.DeleteAsync(context.Bot, chatId, messageId, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception exception) when (context.BestEffortInputDeletion)
+                {
+                    context.Services.GetService<ILogger<InputDeletedResult>>()?.LogWarning(exception,
+                        "Could not delete input message {MessageId} in chat {ChatId}", messageId, chatId);
+                }
             }
         }
     }

@@ -28,7 +28,17 @@ public sealed class ValidationCheck
 
     public bool IsSuccess => Errors.Count == 0;
     public IReadOnlyList<ValidationFailure> Errors { get; }
+
+    /// <summary>Gets the value found by the check, passed to a [FromValidated] parameter or returned by a parameter binder.</summary>
+    public object? Value { get; private init; }
+
+    /// <summary>Gets whether the check returned a value with <see cref="Success{T}(T)"/>.</summary>
+    public bool HasValue { get; private init; }
+
     public static ValidationCheck Success() => new([]);
+
+    /// <summary>A success that hands the found object (a plan, a device) to the action, so it is not read twice.</summary>
+    public static ValidationCheck Success<T>(T value) => new([]) { Value = value, HasValue = true };
     public static ValidationCheck Failure(string code, params object?[] arguments) => new([new ValidationFailure(code, arguments)]);
     public static ValidationCheck Failure(IEnumerable<ValidationFailure> errors)
     {
@@ -54,3 +64,6 @@ public static class InputValidationCodes
     public const string Required = "Validation.Required";
     public const string InvalidFormat = "Validation.InvalidFormat";
 }
+
+[AttributeUsage(AttributeTargets.Parameter)]
+public sealed class FromValidatedAttribute : Attribute;

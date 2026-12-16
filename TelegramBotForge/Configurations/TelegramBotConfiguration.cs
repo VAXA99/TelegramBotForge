@@ -107,6 +107,30 @@ public sealed class TelegramBotConfiguration
     /// </summary>
     public string UnknownCommandMessage { get; set; } = "Unknown command";
 
+    /// <summary>
+    /// Gets or sets the text shown when a flow button or flow data belongs to an opening that has ended.
+    /// A button press gets it as an alert. Set it to an empty string to show nothing.
+    /// </summary>
+    public string FlowExpiredMessage { get; set; } = "This screen is out of date. Please open it again.";
+
+    /// <summary>Gets or sets whether a message that fails validation is deleted after the error is shown, in every action.</summary>
+    public bool DeleteInvalidInput { get; set; }
+
+    /// <summary>Gets or sets the text of the button that runs an action marked with [Confirm].</summary>
+    public string ConfirmYesText { get; set; } = "Yes";
+
+    /// <summary>Gets or sets the text of the button that drops the question of [Confirm].</summary>
+    public string ConfirmCancelText { get; set; } = "Cancel";
+
+    /// <summary>
+    /// Gets or sets the question of a button made with <c>.Confirm(question)</c> when the bot restarted
+    /// after the button was sent and its question is no longer known. "Are you sure?" by default.
+    /// </summary>
+    public string ConfirmFallbackQuestion { get; set; } = "Are you sure?";
+
+    /// <summary>Gets or sets how long the question of [Confirm] can be answered. 10 minutes by default.</summary>
+    public TimeSpan ConfirmTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Gets or sets default notifications for actions restricted to private chats.</summary>
     public RequirePrivateChatOptions RequirePrivateChat { get; set; } = new();
 

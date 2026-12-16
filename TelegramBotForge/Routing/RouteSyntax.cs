@@ -16,6 +16,18 @@ internal sealed class RouteSyntax
     internal string Literal { get; }
     internal IReadOnlyList<RoutePlaceholder> Parameters { get; }
 
+    internal static string Combine(string prefix, string template)
+    {
+        if (prefix is null) throw new ArgumentNullException(nameof(prefix));
+        if (template is null) throw new ArgumentNullException(nameof(template));
+        if (template.Length != 0) _ = new RouteSyntax(template);
+        var combined = prefix + template;
+        var syntax = new RouteSyntax(combined);
+        if (Encoding.UTF8.GetByteCount(syntax.Literal) + syntax.Parameters.Count > MaxCallbackDataBytes)
+            throw new ArgumentException("No parameter values can fit Telegram's 64-byte limit.");
+        return combined;
+    }
+
     internal RouteSyntax(string template, string kind = "callback")
     {
         if (template is null) throw new ArgumentNullException(nameof(template));

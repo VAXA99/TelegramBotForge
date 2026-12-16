@@ -92,14 +92,27 @@ public class ErrorMiddleware : IBotMiddleware
             return Task.FromResult<IBotResult?>(null);
         }
 
-        Logger.LogError(exception, "{Update} from {Sender} → {Action} failed", update, sender, action);
+        var mapped = BotErrors.Code(context, exception);
+        if (mapped is { Mapped: true } known)
+            Logger.LogWarning(exception, "{Update} from {Sender} → {Action} failed with {Code}", update, sender, action, known.Code);
+        else
+            Logger.LogError(exception, "{Update} from {Sender} → {Action} failed", update, sender, action);
+
+        using var culture = new Localization.BotCultureScope(context.Culture, context.SetCurrentCulture);
+        var text = mapped is { } code ? BotErrors.Text(context, code.Code) : null;
+        if (context.Update.PreCheckoutQuery is not null)
+            return Task.FromResult<IBotResult?>(new AnswerPreCheckout(false, text ?? Payments.StarsMiddleware.DeclineText(context.Services)));
+        if (text is not null && context.CallbackQuery is not null && !context.CallbackAnswered)
+            return Task.FromResult<IBotResult?>(new AnswerCallback(Shorten(text), ShowAlert: true));
 
         if (context.ChatId is null)
             return Task.FromResult<IBotResult?>(null);
 
         try
         {
-            return Task.FromResult(ViewResults.From(context.Services.GetRequiredService<ErrorView>()));
+            var view = context.Services.GetRequiredService<ErrorView>();
+            if (mapped is { } shown) view.Show(shown.Code, text);
+            return Task.FromResult(ViewResults.From(view));
         }
         catch (Exception viewError)
         {
@@ -107,4 +120,8 @@ public class ErrorMiddleware : IBotMiddleware
             return Task.FromResult<IBotResult?>(null);
         }
     }
+
+    // Telegram shows at most 200 characters in an alert.
+    private static string Shorten(string text) =>
+        text.Length <= 200 ? text : string.Concat(text.EnumerateRunes().Take(199).Select(rune => rune.ToString())) + "…";
 }

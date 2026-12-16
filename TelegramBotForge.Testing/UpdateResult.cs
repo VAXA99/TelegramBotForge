@@ -1,5 +1,6 @@
 using Telegram.Bot.Requests;
 using Telegram.Bot.Requests.Abstractions;
+using Telegram.Bot.Types.ReplyMarkups;
 
 namespace TelegramBotForge.Testing;
 
@@ -62,6 +63,80 @@ public sealed class UpdateResult
     /// </summary>
     public AnswerInlineQueryRequest? InlineAnswer => Of<AnswerInlineQueryRequest>().LastOrDefault();
 
+    /// <summary>
+    /// Gets the text the bot showed in answer to the button press, as a toast or an alert, or <c>null</c> when the answer had no text.
+    /// </summary>
+    public CallbackAlert? Alert => CallbackAnswer is { Text: { Length: > 0 } text } answer
+        ? new CallbackAlert(text, answer.ShowAlert)
+        : null;
+
+    /// <summary>
+    /// Gets the last message the bot sent or edited for the update, with its buttons, or <c>null</c> when there was none.
+    /// </summary>
+    public TestScreen? LastScreen => Requests.Select(TestScreen.From).LastOrDefault(screen => screen is not null);
+
+    /// <summary>
+    /// Gets the last invoice the bot sent for the update, or <c>null</c> when there was none.
+    /// </summary>
+    public SendInvoiceRequest? Invoice => Of<SendInvoiceRequest>().LastOrDefault();
+
     /// <inheritdoc/>
     public override string ToString() => string.Join(", ", Requests.Select(request => request.MethodName));
+}
+
+public sealed record CallbackAlert(string Text, bool ShowAlert);
+
+public sealed class TestScreen
+{
+    private TestScreen(string? text, IReadOnlyList<InlineKeyboardButton> buttons, bool edited)
+    {
+        Text = text;
+        Buttons = buttons;
+        Edited = edited;
+    }
+
+    /// <summary>
+    /// Gets the text, the caption or the HTML of a rich message.
+    /// </summary>
+    public string? Text { get; }
+
+    /// <summary>
+    /// Gets the inline buttons, row by row flattened, or none.
+    /// </summary>
+    public IReadOnlyList<InlineKeyboardButton> Buttons { get; }
+
+    /// <summary>
+    /// Gets the labels of the inline buttons.
+    /// </summary>
+    public IReadOnlyList<string> Labels => Buttons.Select(button => button.Text).ToList();
+
+    /// <summary>
+    /// Gets the callback data of the inline buttons that have it.
+    /// </summary>
+    public IReadOnlyList<string> Callbacks => Buttons.Select(button => button.CallbackData).OfType<string>().ToList();
+
+    /// <summary>
+    /// Gets a value indicating whether the message was edited rather than sent.
+    /// </summary>
+    public bool Edited { get; }
+
+    /// <inheritdoc/>
+    public override string ToString() => $"{Text} [{string.Join(", ", Labels)}]";
+
+    internal static TestScreen? From(IRequest request)
+    {
+        var edited = request.MethodName.StartsWith("edit", StringComparison.OrdinalIgnoreCase);
+        var sent = request.MethodName.StartsWith("send", StringComparison.OrdinalIgnoreCase);
+        if (!edited && !sent || request is SendInvoiceRequest or SendChatActionRequest) return null;
+        var text = request switch
+        {
+            SendMessageRequest send => send.Text,
+            EditMessageTextRequest edit => edit.Text ?? edit.RichMessage?.Html,
+            SendRichMessageRequest rich => rich.RichMessage?.Html,
+            EditMessageCaptionRequest caption => caption.Caption,
+            _ => request.GetType().GetProperty("Caption")?.GetValue(request) as string
+        };
+        var markup = request.GetType().GetProperty("ReplyMarkup")?.GetValue(request) as InlineKeyboardMarkup;
+        return new TestScreen(text, markup?.InlineKeyboard.SelectMany(row => row).ToList() ?? [], edited);
+    }
 }

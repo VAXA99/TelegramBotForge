@@ -395,6 +395,8 @@ public sealed class MessageBuilder
                 throw Problem($"button \"{button.Text}\" has unsupported formatting in its label; use plain text and custom emoji.");
             if (!_rich && button.IsDisabled)
                 throw Problem($"button \"{button.Text}\" is disabled, but disabled buttons only exist in rich messages ([View(Rich = true)]).");
+            if (!_rich && button.IconId is not null && button.IconPosition == EmojiPosition.After)
+                throw Problem($"button \"{button.Text}\": Icon After requires a rich message. Use Label(Text) for an explicit plain-text fallback in an inline keyboard.");
         }
 
         _inlineRows.Add(row.ToArray());
@@ -461,7 +463,8 @@ public sealed class MessageBuilder
         var content = button.RichLabel?.Html ?? WebUtility.HtmlEncode(button.Text);
         if (button.IconId is not null)
         {
-            content = $"<tg-emoji emoji-id=\"{WebUtility.HtmlEncode(button.IconId)}\">{WebUtility.HtmlEncode(button.IconFallback)}</tg-emoji> {content}";
+            var emoji = $"<tg-emoji emoji-id=\"{WebUtility.HtmlEncode(button.IconId)}\">{WebUtility.HtmlEncode(button.IconFallback)}</tg-emoji>";
+            content = button.IconPosition == EmojiPosition.After ? $"{content} {emoji}" : $"{emoji} {content}";
         }
 
         var style = button.Appearance switch

@@ -27,10 +27,30 @@ internal static class ActionParameterBinding
         var dataParameters = new HashSet<int>();
         var unresolved = new List<(int Index, string Error)>();
         var routeParameters = new Dictionary<string, RouteParameter>(StringComparer.OrdinalIgnoreCase);
+        var bound = new List<BoundParameter>();
+        var validated = new List<ValidatedParameter>();
         for (var index = 0; index < parameters.Length; index++)
         {
             var parameter = parameters[index];
             var explicitService = parameter.GetCustomAttributes(true).Any(attribute => attribute.GetType().Name == "FromServicesAttribute");
+            if (parameter.IsDefined(typeof(FromValidatedAttribute), true))
+            {
+                if (placeholders.Contains(parameter.Name!) || explicitService || parameter.IsDefined(typeof(FromInputAttribute), true))
+                    errors.Add($"{name}: parameter '{parameter.Name}' has conflicting [FromValidated] and another explicit source.");
+                validated.Add(new ValidatedParameter(index, parameter));
+                binders[index] = (_, _) => null;
+                continue;
+            }
+            if (!placeholders.Contains(parameter.Name!) && !explicitService &&
+                BinderContract(parameter.ParameterType) is { } contract &&
+                (isService?.IsService(contract) == true ||
+                 Implementations.Find(contract, controllerType.Assembly, parameter.ParameterType.Assembly) is not null))
+            {
+                bound.Add(new BoundParameter(index, parameter.ParameterType, contract, contract.GetMethod(nameof(IParameterBinder<object>.BindAsync))!,
+                    Implementations.Find(contract, controllerType.Assembly, parameter.ParameterType.Assembly)));
+                binders[index] = (_, _) => null;
+                continue;
+            }
             if (parameter.IsDefined(typeof(FromInputAttribute), true))
             {
                 if (placeholders.Contains(parameter.Name!) || explicitService)
@@ -105,8 +125,15 @@ internal static class ActionParameterBinding
         if (usesArgs && !routes.Any(route => route is CommandAttribute or DeepLinkAttribute))
             errors.Add($"{name}: 'args' is what follows a command, but the action has no [Command] route.");
 
-        var validation = ActionValidation.Create(controllerType, method, parameters, dataParameters, inputs.ToArray(), flowEvent, isService, errors);
+        var validation = ActionValidation.Create(controllerType, method, parameters, dataParameters, inputs.ToArray(), flowEvent, isService, errors,
+            bound.ToArray(), validated.ToArray());
         return new ActionParameterBindings(binders.Select(binder => binder!).ToArray(), routeParameters, validation);
+    }
+
+    private static Type? BinderContract(Type type)
+    {
+        if (type.IsByRef || type.IsPointer || type.IsByRefLike || type.ContainsGenericParameters || type == typeof(void)) return null;
+        return typeof(IParameterBinder<>).MakeGenericType(type);
     }
 }
 

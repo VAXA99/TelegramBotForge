@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace TelegramBotForge.Views;
@@ -7,6 +8,50 @@ namespace TelegramBotForge.Views;
 public sealed class ViewData
 {
     private readonly Dictionary<string, object?> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<Type, object?> _typed = [];
+
+    /// <summary>Stores a value under its static type T, replacing any previous value of that type. Use a record such as <c>PaidUntil(DateTimeOffset? Value)</c> for several values of one type.</summary>
+    public void Set<T>(T value) => _typed[typeof(T)] = value;
+
+    /// <summary>Returns the value stored by <see cref="Set{T}(T)"/> with exactly the same T.</summary>
+    /// <exception cref="KeyNotFoundException">No value of T was prepared; the message names T and the reading View method.</exception>
+    public T Get<T>()
+    {
+        if (_typed.TryGetValue(typeof(T), out var value)) return (T)value!;
+        var reader = ReadingScreen();
+        throw new KeyNotFoundException(reader is null
+            ? $"ViewData of type {typeof(T)} was not prepared."
+            : $"ViewData of type {typeof(T)} was not prepared for {reader}.");
+    }
+
+    /// <summary>Returns false when no value of exactly T was prepared.</summary>
+    public bool TryGet<T>([MaybeNullWhen(false)] out T value)
+    {
+        if (_typed.TryGetValue(typeof(T), out var stored))
+        {
+            value = (T)stored!;
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
+    /// <summary>Returns true when a value of exactly T was prepared.</summary>
+    public bool Has<T>() => _typed.ContainsKey(typeof(T));
+
+    internal bool Has(Type type) => _typed.ContainsKey(type);
+
+    // Only on the failure path: names the View screen that asked for missing data.
+    private static string? ReadingScreen()
+    {
+        foreach (var frame in new StackTrace(2, false).GetFrames())
+        {
+            var method = frame.GetMethod();
+            if (method?.DeclaringType is { } type && typeof(View).IsAssignableFrom(type) && type != typeof(View))
+                return $"{type.Name}.{method.Name}";
+        }
+        return null;
+    }
 
     /// <summary>Stores a value, replacing any previous value under the same nonempty key.</summary>
     public void Set<T>(string key, T value)

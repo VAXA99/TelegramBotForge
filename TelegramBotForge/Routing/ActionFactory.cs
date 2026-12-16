@@ -24,12 +24,9 @@ internal static class ActionFactory
         {
             routes = method.GetCustomAttributes<RouteAttribute>(inherit: true).ToList();
             var mapping = controllerType.GetCustomAttribute<UpdateMappingAttribute>(true);
-            if (mapping is not null)
-            {
-                ArgumentNullException.ThrowIfNull(mapping.Prefix);
-                routes = routes.Select(route => route is CallbackAttribute callback
-                    ? new CallbackAttribute(mapping.Prefix + callback.Template) : route).ToList();
-            }
+            if (mapping is not null) ArgumentNullException.ThrowIfNull(mapping.Prefix);
+            routes = routes.Select(route => route is CallbackAttribute callback
+                ? new CallbackAttribute(RouteSyntax.Combine(mapping?.Prefix ?? "", callback.Template)) : route).ToList();
             var flow = controllerType.GetCustomAttribute<FlowAttribute>(true);
             var interaction = method.GetCustomAttribute<Interactions.RequireInteractionAttribute>(true)
                 ?? controllerType.GetCustomAttribute<Interactions.RequireInteractionAttribute>(true);
@@ -37,6 +34,10 @@ internal static class ActionFactory
                 throw new InvalidOperationException("RequireInteraction supports ordinary callback actions only; commands, other events and Flow cannot be combined with it.");
             routes = routes.Select(route => route is FlowNavigationAttribute navigation && flow is not null
                 ? new FlowNavigationRoute(flow.Id, navigation.Direction) : route).ToList();
+            routes = routes.Select(route => route is AnswerAttribute answer
+                ? new AnswerRoute(AskRuntime.ActionOf(controllerType, method.Name), answer.Parameters) : route).ToList();
+            if (routes.Any(route => route is ChoiceAttribute))
+                routes = routes.Select(route => route is ChoiceAttribute ? ChoiceRoute(controllerType, method, flow) : route).ToList();
             state = method.GetCustomAttribute<StateAttribute>(inherit: true);
             constraints =
             [
@@ -83,7 +84,14 @@ internal static class ActionFactory
         filters.AddRange(FilterSource.From(controllerType));
         filters.AddRange(FilterSource.From(method));
 
-        var adapter = ResultAdapter.TryCreate(method, out var returnError);
+        var completion = CompletionType(controllerType);
+        var completes = method.GetCustomAttribute<StepAttribute>(true) is { Complete: true } && !flowEvent;
+        string? returnError = null;
+        var adapter = completion is not null && completes && ResultAdapter.Returns(method, completion)
+            ? ResultAdapter.Completion(method)
+            : ResultAdapter.TryCreate(method, out returnError);
+        if (adapter is null && completion is not null && completes)
+            returnError = $"returns {method.ReturnType.Name}. A completing Step of this flow returns {completion.Name}, Task<{completion.Name}>, ValueTask<{completion.Name}>, IBotResult, Task<IBotResult>, Task or void.";
         if (adapter is null)
             errors.Add($"{name}: {returnError}");
 
@@ -92,6 +100,25 @@ internal static class ActionFactory
 
         return new ActionDescriptor(controllerType, method, routes, state?.States, binding.Binders, binding.RouteParameters, adapter,
             binding.Validation, constraints, filters.ToArray(), flowEvent);
+    }
+
+    internal static Type? CompletionType(Type controllerType)
+    {
+        for (var type = controllerType; type is not null; type = type.BaseType)
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(FlowController<,>))
+                return type.GenericTypeArguments[1];
+        return null;
+    }
+
+    private static FlowChoiceRoute ChoiceRoute(Type controllerType, MethodInfo method, FlowAttribute? flow)
+    {
+        var step = method.GetCustomAttribute<StepAttribute>(true);
+        if (flow is null || step is null)
+            throw new InvalidOperationException("[Choice] requires a Step of a FlowController.");
+        var choices = method.GetParameters().Where(parameter => parameter.ParameterType.IsEnum).ToArray();
+        if (choices.Length != 1)
+            throw new InvalidOperationException("[Choice] requires exactly one enum parameter for the chosen value.");
+        return new FlowChoiceRoute(flow.Id, step.Step.ToString()!, choices[0].Name!, choices[0].ParameterType);
     }
 
 }

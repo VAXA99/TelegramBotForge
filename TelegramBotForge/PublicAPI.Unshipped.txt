@@ -1,4 +1,38 @@
 #nullable enable
+TelegramBotForge.Controllers.ClearStateAttribute
+TelegramBotForge.Controllers.ClearStateAttribute.ClearStateAttribute() -> void
+TelegramBotForge.Controllers.KeepStateAttribute
+TelegramBotForge.Controllers.KeepStateAttribute.KeepStateAttribute() -> void
+TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.DeleteInputOn.Never = 0 -> TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.DeleteInputOn.Success = 1 -> TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.DeleteInputOn.ValidationFailure = 2 -> TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.DeleteInputOn.Always = TelegramBotForge.Controllers.DeleteInputOn.Success | TelegramBotForge.Controllers.DeleteInputOn.ValidationFailure -> TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.DeleteInputAttribute
+TelegramBotForge.Controllers.DeleteInputAttribute.DeleteInputAttribute(TelegramBotForge.Controllers.DeleteInputOn on = TelegramBotForge.Controllers.DeleteInputOn.Success) -> void
+TelegramBotForge.Controllers.DeleteInputAttribute.On.get -> TelegramBotForge.Controllers.DeleteInputOn
+TelegramBotForge.Controllers.CommandAttribute.Order.get -> int
+TelegramBotForge.Controllers.CommandAttribute.Order.set -> void
+TelegramBotForge.Controllers.FlowAttribute.ManageMessages.get -> bool
+TelegramBotForge.Controllers.FlowAttribute.ManageMessages.set -> void
+TelegramBotForge.Controllers.FlowController.CancelFlow(TelegramBotForge.BotContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+TelegramBotForge.Controllers.FlowController.EditOrigin(TelegramBotForge.Views.Message! message) -> TelegramBotForge.Results.IBotResult!
+static TelegramBotForge.Views.FlowButtons.Cancel(string! text) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Views.EmojiPosition
+TelegramBotForge.Views.EmojiPosition.Before = 0 -> TelegramBotForge.Views.EmojiPosition
+TelegramBotForge.Views.EmojiPosition.After = 1 -> TelegramBotForge.Views.EmojiPosition
+TelegramBotForge.Views.BotButton.Icon(string! customEmojiId, string! fallback, TelegramBotForge.Views.EmojiPosition position) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Localization.BotLocalizationOptions.Translate.get -> System.Func<string!, System.Globalization.CultureInfo!, string?>?
+TelegramBotForge.Localization.BotLocalizationOptions.Translate.set -> void
+TelegramBotForge.Localization.BotLocalizationOptions.PluralRule.get -> System.Func<decimal, System.Globalization.CultureInfo!, string!>!
+TelegramBotForge.Localization.BotLocalizationOptions.PluralRule.set -> void
+TelegramBotForge.Localization.BotStrings
+TelegramBotForge.Localization.BotStrings.BotStrings(TelegramBotForge.BotContext! context, TelegramBotForge.Localization.BotLocalizationOptions! options) -> void
+TelegramBotForge.Localization.BotStrings.Get(string! key) -> string!
+TelegramBotForge.Localization.BotStrings.Format(string! key, params object?[]! arguments) -> string!
+TelegramBotForge.Localization.BotStrings.Plural(string! key, decimal count, params object?[]! arguments) -> string!
+TelegramBotForge.Localization.CardinalPluralRules
+static TelegramBotForge.Localization.CardinalPluralRules.Select(decimal count, System.Globalization.CultureInfo! culture) -> string!
 TelegramBotForge.Configurations.TelegramBotConfiguration.MaxPendingDeletions.get -> int
 TelegramBotForge.Configurations.TelegramBotConfiguration.MaxPendingDeletions.set -> void
 TelegramBotForge.Configurations.TelegramBotConfiguration.MaxPendingDeletionMessageIds.get -> int
@@ -175,6 +209,10 @@ TelegramBotForge.Views.ViewData.ViewData() -> void
 TelegramBotForge.Views.ViewData.Set<T>(string! key, T value) -> void
 TelegramBotForge.Views.ViewData.Get<T>(string! key) -> T
 TelegramBotForge.Views.ViewData.TryGet<T>(string! key, out T value) -> bool
+TelegramBotForge.Views.ViewData.Set<T>(T value) -> void
+TelegramBotForge.Views.ViewData.Get<T>() -> T
+TelegramBotForge.Views.ViewData.TryGet<T>(out T value) -> bool
+TelegramBotForge.Views.ViewData.Has<T>() -> bool
 TelegramBotForge.Views.View.Context.get -> TelegramBotForge.BotContext!
 TelegramBotForge.Views.View.ViewData.get -> TelegramBotForge.Views.ViewData!
 TelegramBotForge.Controllers.BotController.ViewData.get -> TelegramBotForge.Views.ViewData!
@@ -428,3 +466,184 @@ static TelegramBotForge.Views.Message.Create<TView>(TelegramBotForge.Views.ViewD
 TelegramBotForge.Results.IBotMessageSender.SendAsync(long chatId, System.Func<TelegramBotForge.BotContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TelegramBotForge.Views.Message!>!>! screen, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Results.MessageDelivery!>!
 TelegramBotForge.Results.IBotMessageSender.EditAsync(long chatId, int messageId, System.Func<TelegramBotForge.BotContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TelegramBotForge.Views.Message!>!>! screen, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Results.MessageDelivery!>!
 TelegramBotForge.Results.IBotMessageSender.EditAsync(TelegramBotForge.Results.MessageDelivery! previous, System.Func<TelegramBotForge.BotContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TelegramBotForge.Views.Message!>!>! screen, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TelegramBotForge.Results.MessageDelivery!>!
+TelegramBotForge.Configurations.TelegramBotConfiguration.FlowExpiredMessage.get -> string!
+TelegramBotForge.Configurations.TelegramBotConfiguration.FlowExpiredMessage.set -> void
+TelegramBotForge.Controllers.ChoiceAttribute
+TelegramBotForge.Controllers.ChoiceAttribute.ChoiceAttribute() -> void
+override TelegramBotForge.Controllers.ChoiceAttribute.Priority.get -> int
+override TelegramBotForge.Controllers.ChoiceAttribute.Key.get -> string!
+override TelegramBotForge.Controllers.ChoiceAttribute.TryMatch(TelegramBotForge.BotContext! context, System.Collections.Generic.IDictionary<string!, string!>! values) -> bool
+TelegramBotForge.Controllers.FlowController.Flow.get -> TelegramBotForge.Controllers.FlowInfo!
+TelegramBotForge.Controllers.FlowController<TData>
+TelegramBotForge.Controllers.FlowController<TData>.FlowController() -> void
+TelegramBotForge.Controllers.FlowController<TData>.Data.get -> TData!
+TelegramBotForge.Controllers.FlowController<TData>.Start(TData! data, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+TelegramBotForge.Controllers.FlowController<TData>.Start(TData! data, object! step, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+TelegramBotForge.Controllers.FlowController<TData>.Start(System.Func<System.Guid, TData!>! create, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+TelegramBotForge.Controllers.FlowController<TData, TResult>
+TelegramBotForge.Controllers.FlowController<TData, TResult>.FlowController() -> void
+override sealed TelegramBotForge.Controllers.FlowController<TData, TResult>.Completed(TelegramBotForge.BotContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+abstract TelegramBotForge.Controllers.FlowController<TData, TResult>.Completed(TResult result, TelegramBotForge.BotContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!
+TelegramBotForge.Controllers.FlowInfo
+TelegramBotForge.Controllers.FlowInfo.FlowInfo(System.Guid OpeningId) -> void
+TelegramBotForge.Controllers.FlowInfo.OpeningId.get -> System.Guid
+TelegramBotForge.Controllers.FlowInfo.OpeningId.init -> void
+TelegramBotForge.Flows.FlowExpiredException
+TelegramBotForge.Flows.FlowExpiredException.FlowExpiredException() -> void
+TelegramBotForge.Flows.FlowExpiredException.FlowExpiredException(string! message) -> void
+TelegramBotForge.SystemMessageConfiguration<TService>.FlowExpired(System.Func<TService!, string?>! text) -> void
+static TelegramBotForge.Views.FlowButtons.Choice<TEnum>(string! text, TEnum value) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Views.FlowExpiredView
+TelegramBotForge.Views.FlowExpiredView.FlowExpiredView() -> void
+override TelegramBotForge.Views.FlowExpiredView.Content() -> TelegramBotForge.Views.Message!
+TelegramBotForge.Controllers.ConfirmAttribute
+TelegramBotForge.Controllers.ConfirmAttribute.ConfirmAttribute(string! question) -> void
+TelegramBotForge.Controllers.ConfirmAttribute.Question.get -> string!
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmYesText.get -> string!
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmYesText.set -> void
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmCancelText.get -> string!
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmCancelText.set -> void
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmTimeout.get -> System.TimeSpan
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmTimeout.set -> void
+TelegramBotForge.Views.ConfirmView
+TelegramBotForge.Views.ConfirmView.ConfirmView() -> void
+TelegramBotForge.Views.ConfirmView.Question.get -> string!
+TelegramBotForge.Views.ConfirmView.Yes(string! text) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Views.ConfirmView.Cancel(string! text) -> TelegramBotForge.Views.BotButton!
+override TelegramBotForge.Views.ConfirmView.Content() -> TelegramBotForge.Views.Message!
+TelegramBotForge.Views.IViewDataLoader<T>
+TelegramBotForge.Views.IViewDataLoader<T>.LoadAsync(TelegramBotForge.BotContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<T>!
+TelegramBotForge.Views.NeedsAttribute
+TelegramBotForge.Views.NeedsAttribute.DataType.get -> System.Type!
+TelegramBotForge.Views.NeedsAttribute<T>
+TelegramBotForge.Views.NeedsAttribute<T>.NeedsAttribute() -> void
+TelegramBotForge.TelegramBotBuilder.AddViewDataLoader<TLoader>() -> TelegramBotForge.TelegramBotBuilder!
+TelegramBotForge.TelegramBotBuilder.AddParameterBinder<TBinder>() -> TelegramBotForge.TelegramBotBuilder!
+TelegramBotForge.TelegramBotBuilder.AllowDuplicateEmoji() -> TelegramBotForge.TelegramBotBuilder!
+TelegramBotForge.Routing.IParameterBinder<T>
+TelegramBotForge.Routing.IParameterBinder<T>.BindAsync(TelegramBotForge.BotContext! context, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! route, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TelegramBotForge.Validation.ValidationCheck!>
+TelegramBotForge.Validation.ValidationCheck.Value.get -> object?
+TelegramBotForge.Validation.ValidationCheck.HasValue.get -> bool
+static TelegramBotForge.Validation.ValidationCheck.Success<T>(T value) -> TelegramBotForge.Validation.ValidationCheck!
+TelegramBotForge.Validation.FromValidatedAttribute
+TelegramBotForge.Validation.FromValidatedAttribute.FromValidatedAttribute() -> void
+TelegramBotForge.Localization.BotLocalizationOptions.DateFormat.get -> string!
+TelegramBotForge.Localization.BotLocalizationOptions.DateFormat.set -> void
+TelegramBotForge.Localization.BotLocalizationOptions.DateTimeFormat.get -> string!
+TelegramBotForge.Localization.BotLocalizationOptions.DateTimeFormat.set -> void
+TelegramBotForge.Localization.BotLocalizationOptions.TimeZone.get -> System.TimeZoneInfo!
+TelegramBotForge.Localization.BotLocalizationOptions.TimeZone.set -> void
+TelegramBotForge.Localization.BotStrings.Date(System.DateTimeOffset value) -> string!
+TelegramBotForge.Localization.BotStrings.DateTime(System.DateTimeOffset value) -> string!
+TelegramBotForge.Localization.BotStrings.Relative(System.DateTimeOffset value) -> string!
+TelegramBotForge.Localization.BotStrings.Ago(System.DateTimeOffset value) -> string!
+TelegramBotForge.Localization.BotStrings.FileSize(long bytes) -> string!
+TelegramBotForge.Views.View.Strings.get -> TelegramBotForge.Localization.BotStrings!
+TelegramBotForge.Controllers.BotController.Strings.get -> TelegramBotForge.Localization.BotStrings!
+TelegramBotForge.Views.BotEmoji
+TelegramBotForge.Views.BotEmoji.BotEmoji(string! id, string! fallback) -> void
+TelegramBotForge.Views.BotEmoji.Id.get -> string!
+TelegramBotForge.Views.BotEmoji.Fallback.get -> string!
+static TelegramBotForge.Views.BotEmoji.implicit operator TelegramBotForge.Views.Text!(TelegramBotForge.Views.BotEmoji! emoji) -> TelegramBotForge.Views.Text!
+TelegramBotForge.Views.DuplicateEmojiAttribute
+TelegramBotForge.Views.DuplicateEmojiAttribute.DuplicateEmojiAttribute() -> void
+static TelegramBotForge.Views.Text.Emoji(TelegramBotForge.Views.BotEmoji! emoji) -> TelegramBotForge.Views.Text!
+TelegramBotForge.Views.BotButton.Icon(TelegramBotForge.Views.BotEmoji! emoji) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Views.BotButton.Icon(TelegramBotForge.Views.BotEmoji! emoji, TelegramBotForge.Views.EmojiPosition position) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.Views.Message.Heading(TelegramBotForge.Views.BotEmoji! emoji, TelegramBotForge.Views.Text! content) -> TelegramBotForge.Views.Message!
+TelegramBotForge.Views.Message.Paragraph(TelegramBotForge.Views.BotEmoji! emoji, TelegramBotForge.Views.Text! content) -> TelegramBotForge.Views.Message!
+TelegramBotForge.BotContext.SetCulture(string! language) -> void
+TelegramBotForge.BotContext.Deadline.get -> System.DateTimeOffset?
+TelegramBotForge.BotContext.User<TUser>() -> TUser!
+TelegramBotForge.BotContext.TryGetUser<TUser>(out TUser? user) -> bool
+TelegramBotForge.Users.IBotUserResolver<TUser>
+TelegramBotForge.Users.IBotUserResolver<TUser>.ResolveAsync(TelegramBotForge.BotContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<TelegramBotForge.Users.ResolvedUser<TUser!>?>!
+TelegramBotForge.Users.ResolvedUser<TUser>
+TelegramBotForge.Users.ResolvedUser<TUser>.ResolvedUser(TUser! User, bool IsNew = false) -> void
+TelegramBotForge.Users.ResolvedUser<TUser>.User.get -> TUser!
+TelegramBotForge.Users.ResolvedUser<TUser>.User.init -> void
+TelegramBotForge.Users.ResolvedUser<TUser>.IsNew.get -> bool
+TelegramBotForge.Users.ResolvedUser<TUser>.IsNew.init -> void
+TelegramBotForge.Users.BotUserOptions<TUser>
+TelegramBotForge.Users.BotUserOptions<TUser>.BotUserOptions() -> void
+TelegramBotForge.Users.BotUserOptions<TUser>.Timeout.get -> System.TimeSpan
+TelegramBotForge.Users.BotUserOptions<TUser>.Timeout.set -> void
+TelegramBotForge.Users.BotUserOptions<TUser>.Language.get -> System.Func<TUser!, string?>?
+TelegramBotForge.Users.BotUserOptions<TUser>.Language.set -> void
+TelegramBotForge.Users.BotUserOptions<TUser>.OnNewUser.get -> System.Func<TUser!, TelegramBotForge.BotContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TelegramBotForge.Results.IBotResult?>!>?
+TelegramBotForge.Users.BotUserOptions<TUser>.OnNewUser.set -> void
+TelegramBotForge.Users.BotUserExtensions
+static TelegramBotForge.Users.BotUserExtensions.UseUsers<TUser, TResolver>(this TelegramBotForge.TelegramBotBuilder! builder, System.Action<TelegramBotForge.Users.BotUserOptions<TUser!>!>? configure = null) -> TelegramBotForge.TelegramBotBuilder!
+TelegramBotForge.Middleware.BotErrorOptions
+TelegramBotForge.Middleware.BotErrorOptions.BotErrorOptions() -> void
+TelegramBotForge.Middleware.BotErrorOptions.Map<TException>(System.Func<TException!, string?>! code) -> TelegramBotForge.Middleware.BotErrorOptions!
+TelegramBotForge.Middleware.BotErrorOptions.KeyTemplate.get -> string!
+TelegramBotForge.Middleware.BotErrorOptions.KeyTemplate.set -> void
+TelegramBotForge.Middleware.BotErrorOptions.FallbackCode.get -> string!
+TelegramBotForge.Middleware.BotErrorOptions.FallbackCode.set -> void
+TelegramBotForge.Middleware.BotErrorOptions.PaymentCode.get -> string?
+TelegramBotForge.Middleware.BotErrorOptions.PaymentCode.set -> void
+TelegramBotForge.Middleware.BotErrorExtensions
+static TelegramBotForge.Middleware.BotErrorExtensions.UseErrors(this TelegramBotForge.TelegramBotBuilder! builder, System.Action<TelegramBotForge.Middleware.BotErrorOptions!>! configure) -> TelegramBotForge.TelegramBotBuilder!
+TelegramBotForge.Views.ErrorView.ErrorCode.get -> string?
+TelegramBotForge.Payments.StarsOrder.InvoicePayload.get -> string!
+TelegramBotForge.Payments.StarsOrder.InvoicePayload.init -> void
+TelegramBotForge.Payments.StarsOrder.Currency.get -> string!
+TelegramBotForge.Payments.StarsOrder.Currency.init -> void
+TelegramBotForge.Payments.StarsOrder.TotalAmount.get -> long
+TelegramBotForge.Payments.StarsOrder.TotalAmount.init -> void
+TelegramBotForge.Payments.StarsPayment.InvoicePayload.get -> string!
+TelegramBotForge.Payments.StarsPayment.InvoicePayload.init -> void
+TelegramBotForge.Payments.StarsPayment.Currency.get -> string!
+TelegramBotForge.Payments.StarsPayment.Currency.init -> void
+TelegramBotForge.Payments.StarsPayment.TotalAmount.get -> long
+TelegramBotForge.Budgeted<T>
+TelegramBotForge.Budgeted<T>.Budgeted() -> void
+TelegramBotForge.Budgeted<T>.Value.get -> T?
+TelegramBotForge.Budgeted<T>.TimedOut.get -> bool
+TelegramBotForge.BudgetExtensions
+static TelegramBotForge.BudgetExtensions.WithBudget<T>(this System.Threading.CancellationToken ct, System.TimeSpan budget, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<T>!>! work) -> System.Threading.Tasks.Task<TelegramBotForge.Budgeted<T>>!
+static TelegramBotForge.BudgetExtensions.WithBudget(this System.Threading.CancellationToken ct, System.TimeSpan budget, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work) -> System.Threading.Tasks.Task<bool>!
+TelegramBotForge.Controllers.TimeoutAttribute
+TelegramBotForge.Controllers.TimeoutAttribute.TimeoutAttribute(double seconds) -> void
+TelegramBotForge.Controllers.TimeoutAttribute.Seconds.get -> double
+TelegramBotForge.Controllers.AnswerAttribute
+TelegramBotForge.Controllers.AnswerAttribute.AnswerAttribute(params string![]! parameters) -> void
+TelegramBotForge.Controllers.AnswerAttribute.Parameters.get -> System.Collections.Generic.IReadOnlyList<string!>!
+override TelegramBotForge.Controllers.AnswerAttribute.Priority.get -> int
+override TelegramBotForge.Controllers.AnswerAttribute.Key.get -> string!
+override TelegramBotForge.Controllers.AnswerAttribute.TryMatch(TelegramBotForge.BotContext! context, System.Collections.Generic.IDictionary<string!, string!>! values) -> bool
+TelegramBotForge.Controllers.BotController.Ask(TelegramBotForge.Views.Message! prompt, string! answer, object? values = null, bool cancel = true) -> TelegramBotForge.Results.IBotResult!
+TelegramBotForge.Localization.BotLocalizationOptions.ValidationMessageKey.get -> string?
+TelegramBotForge.Localization.BotLocalizationOptions.ValidationMessageKey.set -> void
+TelegramBotForge.Controllers.OnValidationFailureAttribute.DeleteInput.get -> bool
+TelegramBotForge.Controllers.OnValidationFailureAttribute.DeleteInput.set -> void
+TelegramBotForge.Configurations.TelegramBotConfiguration.DeleteInvalidInput.get -> bool
+TelegramBotForge.Configurations.TelegramBotConfiguration.DeleteInvalidInput.set -> void
+TelegramBotForge.Payments.StarsProduct.Revision.get -> string?
+TelegramBotForge.Payments.StarsProduct.Revision.init -> void
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmFallbackQuestion.get -> string!
+TelegramBotForge.Configurations.TelegramBotConfiguration.ConfirmFallbackQuestion.set -> void
+TelegramBotForge.Views.BotButton.Confirm(string! question) -> TelegramBotForge.Views.BotButton!
+TelegramBotForge.BotContext.StarsPriceChange.get -> TelegramBotForge.Payments.StarsPriceChange?
+TelegramBotForge.Payments.StarsPriceChange
+TelegramBotForge.Payments.StarsPriceChange.StarsPriceChange(TelegramBotForge.Payments.StarsProduct! Product, long UserId, long OldPrice, string? OldRevision) -> void
+TelegramBotForge.Payments.StarsPriceChange.Product.get -> TelegramBotForge.Payments.StarsProduct!
+TelegramBotForge.Payments.StarsPriceChange.Product.init -> void
+TelegramBotForge.Payments.StarsPriceChange.UserId.get -> long
+TelegramBotForge.Payments.StarsPriceChange.UserId.init -> void
+TelegramBotForge.Payments.StarsPriceChange.OldPrice.get -> long
+TelegramBotForge.Payments.StarsPriceChange.OldPrice.init -> void
+TelegramBotForge.Payments.StarsPriceChange.OldRevision.get -> string?
+TelegramBotForge.Payments.StarsPriceChange.OldRevision.init -> void
+TelegramBotForge.Payments.StarsPriceChange.InvoicePayload.get -> string!
+TelegramBotForge.Payments.StarsPriceChange.InvoicePayload.init -> void
+TelegramBotForge.Payments.StarsPriceChange.NewPrice.get -> long
+TelegramBotForge.Payments.StarsPriceChange.NewRevision.get -> string?
+TelegramBotForge.Payments.StarsPriceChange.PriceChanged.get -> bool
+TelegramBotForge.Payments.PriceChangedAttribute
+TelegramBotForge.Payments.PriceChangedAttribute.PriceChangedAttribute(string? productCode = null) -> void
+TelegramBotForge.Payments.PriceChangedAttribute.ProductCode.get -> string?
+override TelegramBotForge.Payments.PriceChangedAttribute.Key.get -> string!
+override TelegramBotForge.Payments.PriceChangedAttribute.Priority.get -> int
+override TelegramBotForge.Payments.PriceChangedAttribute.TryMatch(TelegramBotForge.BotContext! context, System.Collections.Generic.IDictionary<string!, string!>! values) -> bool

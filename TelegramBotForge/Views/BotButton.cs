@@ -28,9 +28,16 @@ public enum ButtonStyle
     Danger
 }
 
+/// <summary>Position of a custom emoji relative to a button label.</summary>
+public enum EmojiPosition
+{
+    Before,
+    After
+}
+
 /// <summary>
 /// A button of a view. Create it with <c>Button</c>, <c>UrlButton</c> or <c>CopyButton</c> inside a view,
-/// or with <see cref="Buttons"/> anywhere else, and change it with <see cref="Style"/>, <see cref="Icon"/> and <see cref="Disabled"/>.
+/// or with <see cref="Buttons"/> anywhere else, and change it with <see cref="Style"/>, <see cref="Icon(string, string)"/> and <see cref="Disabled"/>.
 /// </summary>
 public sealed record BotButton
 {
@@ -65,6 +72,7 @@ public sealed record BotButton
     internal string? IconId { get; init; }
 
     internal string? IconFallback { get; init; }
+    internal EmojiPosition IconPosition { get; init; }
 
     internal bool IsDisabled { get; init; }
 
@@ -87,11 +95,25 @@ public sealed record BotButton
     /// </summary>
     /// <param name="customEmojiId">The custom emoji id.</param>
     /// <param name="fallback">A regular emoji for clients that cannot show custom emoji in rich messages.</param>
-    public BotButton Icon(string customEmojiId, string fallback)
+    public BotButton Icon(string customEmojiId, string fallback) => Icon(customEmojiId, fallback, EmojiPosition.Before);
+
+    /// <summary>Shows a custom emoji declared as a <see cref="BotEmoji"/> before the label.</summary>
+    public BotButton Icon(BotEmoji emoji) => Icon(emoji, EmojiPosition.Before);
+
+    /// <summary>Shows a custom emoji declared as a <see cref="BotEmoji"/> around the label.</summary>
+    public BotButton Icon(BotEmoji emoji, EmojiPosition position)
+    {
+        ArgumentNullException.ThrowIfNull(emoji);
+        return Icon(emoji.Id, emoji.Fallback, position);
+    }
+
+    /// <summary>Adds an emoji around the complete Label or Text. After requires rich rendering; ordinary keyboards reject it.</summary>
+    public BotButton Icon(string customEmojiId, string fallback, EmojiPosition position)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(customEmojiId);
         ArgumentException.ThrowIfNullOrWhiteSpace(fallback);
-        return this with { IconId = customEmojiId, IconFallback = fallback };
+        if (!Enum.IsDefined(position)) throw new ArgumentOutOfRangeException(nameof(position));
+        return this with { IconId = customEmojiId, IconFallback = fallback, IconPosition = position };
     }
 
     /// <summary>
@@ -99,6 +121,24 @@ public sealed record BotButton
     /// a normal message with one fails when the view is rendered.
     /// </summary>
     public BotButton Disabled() => this with { IsDisabled = true };
+
+    /// <summary>
+    /// Asks <paramref name="question"/> with Yes/Cancel before the press runs its action, like <c>[Confirm]</c> on the action,
+    /// for example <c>Buttons.Callback("Delete", "device:delete:42").Confirm("Delete the device?")</c>.
+    /// The question is a localization key, or the text itself without localization; <c>[Confirm]</c> on the action takes precedence.
+    /// The data keeps 15 bytes for the question's reference, so it can have at most 49 bytes.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The button is not an ordinary callback button with data.</exception>
+    /// <exception cref="ArgumentException">The question is empty or the data is too long.</exception>
+    public BotButton Confirm(string question)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(question);
+        if (Kind != ButtonKind.Callback || FlowNavigation is not null || Value == Buttons.NoopData ||
+            Value.StartsWith(Interactions.ButtonConfirmation.Prefix, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"Button \"{Text}\": Confirm needs a callback button with its own data, asked once; flow navigation, URL and copy buttons cannot ask.");
+        return this with { Value = Interactions.ButtonConfirmation.Wrap(Text, question, Value) };
+    }
 }
 
 /// <summary>
